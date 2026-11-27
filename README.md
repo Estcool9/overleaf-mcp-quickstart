@@ -1,118 +1,96 @@
-# Overleaf MCP — installation simple et sécurisée
+# Overleaf MCP Est1 — pour Claude et ChatGPT
 
-Connecte ton compte Overleaf à **Claude** ou **ChatGPT/Codex** avec le MCP open-source [overleaf-web-mcp](https://github.com/mhmdaskari/overleaf-web-mcp).
+Un point d'accès MCP distant à l'instance Overleaf Est1, avec **une identité Overleaf séparée pour chaque utilisateur**.
 
-- Documentation upstream : https://mhmdaskari.github.io/overleaf-web-mcp/
-- Ce dépôt fournit des exemples de configuration. Il ne collecte aucun mot de passe ni cookie.
+- Portail de liaison Overleaf : **https://mcp.app.est1.dev/overleaf-connect/**
+- Serveur MCP distant : **https://mcp.app.est1.dev/mcp**
+- Instance Overleaf prise en charge : **https://overleaf.est1.dev**
+- Dépôt du déploiement : https://github.com/Estcool9/overleaf-mcp-quickstart
 
-## Choisir ton Overleaf
+## Démarrage d'un nouvel utilisateur
 
-| Compte | URL |
-|---|---|
-| Instance Est1 | https://overleaf.est1.dev |
-| Overleaf public | https://www.overleaf.com |
-| Autre instance | Son URL HTTPS |
+1. Ouvre https://mcp.app.est1.dev/ et crée ton compte MCPHub (ou connecte-toi).
+2. Ouvre https://mcp.app.est1.dev/overleaf-connect/ et connecte-toi à MCPHub si nécessaire.
+3. Clique sur **Continuer vers Overleaf**. La page de connexion officielle `overleaf.est1.dev` s'ouvre : connecte-toi avec TON compte Overleaf, ton SSO ou ta 2FA.
+4. Après connexion, Overleaf revient automatiquement au portail et la session est associée à ton compte MCPHub.
+5. Ajoute ensuite l'URL MCP ci-dessus à Claude ou à ChatGPT et termine l'autorisation OAuth avec ton compte MCPHub.
 
-Tu dois avoir un compte sur l'instance choisie.
+**Ne communique jamais ton mot de passe Overleaf à ChatGPT, Claude, MCPHub, un administrateur ou ce dépôt.** Le mot de passe est saisi uniquement sur la page Overleaf. Le connecteur transmet seulement le cookie de session du navigateur au callback HTTPS, vérifie la session, puis l'enregistre dans le stockage chiffré individuel de MCPHub.
 
-## 1. Prérequis
+## Connexion depuis Claude
 
-Node.js 20+ et Chrome, Chromium, Edge ou Brave.
+Les connecteurs MCP distants sont disponibles dans Claude, Claude Desktop et Cowork selon les offres et restrictions du compte.
+
+1. Dans Claude, ouvre **Customize → Connectors**.
+2. Sélectionne **Add → Custom → Web** (le libellé peut varier selon l'interface).
+3. Nom : `Overleaf Est1`.
+4. URL : `https://mcp.app.est1.dev/mcp`.
+5. Choisis une authentification avec connexion OAuth. Pour le client OAuth, choisis **Register automatically** lorsque Claude propose cette option.
+6. Termine la connexion sur la page MCPHub. Utilise le même compte MCPHub que celui auquel tu as lié Overleaf.
+7. Active le connecteur dans la conversation.
+
+Documentation officielle : https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp
+
+## Connexion depuis ChatGPT
+
+ChatGPT n'autorise pas les connecteurs MCP distants personnalisés sur toutes les offres. Au moment de la dernière vérification, le Centre d'aide OpenAI indique la prise en charge des connexions MCP personnalisées dans ChatGPT Web pour **Business et Enterprise/Edu**, avec des contrôles d'espace de travail.
+
+Sur un espace de travail autorisé :
+
+1. Ouvre **Plugins**.
+2. Sélectionne **+ → Add custom MCP server**.
+3. Nom : `Overleaf Est1`.
+4. URL publique HTTPS : `https://mcp.app.est1.dev/mcp`.
+5. Choisis l'authentification OAuth / Sign in puis termine la connexion MCPHub.
+6. Connecte-toi avec le même compte MCPHub que celui lié à Overleaf.
+
+Documentation officielle : https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt
+
+Le serveur est compatible avec le flux OAuth/MCP distant. La possibilité d'ajouter ce serveur depuis une interface ChatGPT dépend toutefois des droits de l'offre et des règles de l'espace de travail OpenAI ; ce dépôt ne peut pas lever ces restrictions.
+
+## Ce qui est isolé par utilisateur
+
+- MCPHub authentifie chaque personne avec son propre compte.
+- Les sessions Overleaf sont enregistrées dans les *personal credential bindings* MCPHub, chiffrés AES-256-GCM.
+- MCPHub démarre un processus stdio Overleaf distinct par principal authentifié.
+- Les répertoires temporaires, profils de navigateur et dossiers de synchronisation locaux sont distincts par runtime, sous `/dev/shm`.
+- Les projets, droits, invitations et permissions restent ceux du compte Overleaf de la personne.
+- Une personne ne peut pas choisir le nom d'un autre utilisateur pour utiliser son binding.
+- Les URL de callback et le portail sont servis en HTTPS. Les journaux d'accès Nginx sont désactivés sur les deux hôtes pour ne pas enregistrer les paramètres OAuth/callback.
+- Le callback utilise un état à usage unique, valable 10 minutes, vérifie le cookie auprès d'Overleaf avant stockage et ne journalise pas les cookies ou les jetons.
+
+## Périmètre actuel
+
+Cette instance est configurée pour **Overleaf Est1 uniquement** : `https://overleaf.est1.dev`. Un compte Overleaf sur cette instance est nécessaire. Le serveur n'accepte pas encore les domaines arbitraires comme `www.overleaf.com` ou les installations auto-hébergées externes.
+
+La session Overleaf peut expirer ou être révoquée. Dans ce cas, retourne au portail et relie à nouveau ton compte. Les actions d'écriture, de suppression et de compilation sont disponibles via l'upstream MCP ; vérifie les permissions avant de les utiliser.
+
+## Déploiement (administrateurs)
+
+Le bridge se trouve dans `bridge/`. Sur le Docker host, il est déployé sous `/opt/overleaf-mcp-bridge`, conteneur `overleaf-mcp-auth-bridge`, réseau Docker privé `mcphub-livesync`, écoute LAN `192.168.10.52:8012`. Il n'est pas publié directement sur Internet : Nginx Proxy Manager expose uniquement :
+
+- `mcp.app.est1.dev/overleaf-connect/` → bridge (port 8012)
+- `overleaf.est1.dev/mcp-auth/` → bridge (port 8012)
+
+MCPHub continue d'écouter sur `mcp.app.est1.dev` et publie le serveur Overleaf en visibilité `public` avec un modèle d'identifiant personnel obligatoire.
+
+Commandes de contrôle sur le Docker host :
 
 ```sh
-node --version
+cd /opt/overleaf-mcp-bridge
+docker compose -f compose.yaml ps
+docker inspect --format '{{.State.Status}} {{.State.Health.Status}}' overleaf-mcp-auth-bridge
+curl -fsS http://192.168.10.52:8012/healthz
+docker inspect --format '{{.State.Status}} {{.RestartCount}}' mcphub
 ```
 
-## 2. Connexion Overleaf (sur TON ordinateur)
+Ne publie jamais `mcp_settings.json`, `mcp_settings.json.credentials.json`, `mcp_settings.json.credentials.key`, les cookies, les fichiers de profil Chromium, ou des captures contenant des identifiants. Le chiffrement des bindings ne remplace pas la sauvegarde du fichier de clé MCPHub.
 
-Le login ouvre un navigateur. Connecte-toi directement sur Overleaf avec ton compte, ton mot de passe/SSO et éventuellement la 2FA. **Ne saisis jamais ton mot de passe dans ChatGPT, Claude, un terminal ou ce dépôt.**
+## Sources et licence
 
-### Windows PowerShell
-```powershell
-$env:OVERLEAF_BASE_URL = "https://overleaf.est1.dev"
-npx -y overleaf-web-mcp login
-```
+- MCP upstream : https://github.com/mhmdaskari/overleaf-web-mcp (MIT)
+- MCPHub : https://github.com/samanhappy/mcphub
+- Guide d'architecture : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- Sécurité : [SECURITY.md](SECURITY.md)
 
-### macOS / Linux
-```sh
-export OVERLEAF_BASE_URL="https://overleaf.est1.dev"
-npx -y overleaf-web-mcp login
-```
-
-Pour Overleaf public, remplace l'URL par `https://www.overleaf.com`.
-
-La session est conservée dans le profil local de l'utilisateur. Elle n'est pas envoyée à Est1 ni partagée avec les autres utilisateurs. Reconnecte-toi si Overleaf la fait expirer.
-
-## 3. Claude Desktop
-
-Ajoute ce serveur à la configuration MCP de Claude Desktop (garde les autres entrées existantes) :
-
-```json
-{
-  "mcpServers": {
-    "overleaf": {
-      "command": "npx",
-      "args": ["-y", "overleaf-web-mcp", "serve"],
-      "env": {
-        "OVERLEAF_BASE_URL": "https://overleaf.est1.dev"
-      }
-    }
-  }
-}
-```
-
-Exemple : [config/claude-desktop.example.json](config/claude-desktop.example.json)
-
-Redémarre Claude Desktop et vérifie la connexion avec `auth_status`.
-
-## 4. Claude Code
-
-Commande upstream de base :
-
-```sh
-claude mcp add --scope user overleaf -- npx -y overleaf-web-mcp serve
-```
-
-Pour une instance autre que www.overleaf.com, configure aussi `OVERLEAF_BASE_URL` dans l'environnement du serveur MCP. Guide : https://mhmdaskari.github.io/overleaf-web-mcp/install/
-
-## 5. ChatGPT Desktop / Codex
-
-Exemple TOML :
-
-```toml
-[mcp_servers.overleaf]
-command = "npx"
-args = ["-y", "overleaf-web-mcp", "serve"]
-env = { OVERLEAF_BASE_URL = "https://overleaf.est1.dev" }
-```
-
-Exemple : [config/codex-chatgpt.example.toml](config/codex-chatgpt.example.toml).
-
-ChatGPT Desktop/Codex local et ChatGPT web ne sont pas la même méthode de connexion.
-
-## 6. ChatGPT Web (MCP distant via tunnel)
-
-ChatGPT web demande un MCP distant public ou un **Secure MCP Tunnel**. Pour garder les cookies Overleaf sur ton ordinateur, chaque utilisateur doit créer/utiliser son propre tunnel et exécuter localement `tunnel-client`.
-
-1. Connecte-toi localement avec l'étape 2.
-2. Dans OpenAI Platform, crée ton tunnel et récupère son `tunnel_id`.
-3. Télécharge le `tunnel-client` officiel et configure sa clé runtime localement (ne la publie jamais).
-4. Suis le guide : https://developers.openai.com/api/docs/guides/secure-mcp-tunnels
-5. Configure le tunnel pour lancer `npx -y overleaf-web-mcp serve`, avec `OVERLEAF_BASE_URL` défini dans l'environnement du processus.
-6. Dans ChatGPT : Plugins → + → Add custom MCP server → Connection: Tunnel → sélectionne ton tunnel.
-
-Le tunnel est individuel : ne partage pas sa clé runtime ni son accès. Il ne transfère pas le mot de passe Overleaf ; le MCP local utilise la session créée dans ton navigateur.
-
-## Sécurité et limites
-
-- Le MCP upstream utilise les endpoints web privés d'Overleaf. Ce n'est pas une API officielle ; les endpoints peuvent changer et les conditions d'utilisation peuvent s'appliquer.
-- Teste d'abord sur un projet non critique et limite les actions d'écriture.
-- Ne partage jamais de mot de passe, cookie, token ou contenu privé dans un prompt, une issue GitHub ou un fichier de configuration partagé.
-- Chaque utilisateur conserve ses propres permissions Overleaf.
-- Ce dépôt n'héberge pas de service distant multi-utilisateur et ne stocke aucun identifiant Overleaf.
-
-## English
-
-Install the upstream local MCP, sign in to Overleaf in your own browser, and add the local server to Claude Desktop/Code or ChatGPT Desktop/Codex. For ChatGPT web, use your own Secure MCP Tunnel. Your Overleaf password and browser session stay on your own machine.
-
-See the upstream docs for tool details and troubleshooting: https://mhmdaskari.github.io/overleaf-web-mcp/
+Le code du bridge ajouté à ce dépôt est sous licence MIT. Les composants upstream conservent leurs licences respectives.
