@@ -3,18 +3,19 @@
 ## Identifiants
 
 - Le mot de passe Overleaf est saisi uniquement sur `https://overleaf.est1.dev`.
-- Le bridge ne reçoit que le cookie Overleaf émis après l'authentification navigateur.
-- Le cookie est transmis sur HTTPS au callback, vérifié contre `/project`, puis enregistré dans les *personal credential bindings* chiffrés de MCPHub.
-- Aucun mot de passe Overleaf ni cookie ne doit être ajouté à GitHub, à une issue, à un prompt, à un rapport ou aux logs.
-- Ne jamais rendre public le dossier de données MCPHub, `mcp_settings.json`, le sidecar de credentials, ou le fichier de clé.
-- Les tokens MCPHub, cookies, et paramètres d'état OAuth sont des secrets temporaires. NPM access logging est désactivé sur les hôtes concernés.
+- Le bridge ne reçoit que le cookie de session émis après une connexion navigateur.
+- Le cookie est envoyé sur HTTPS au callback, vérifié via `/project`, puis enregistré dans le *personal credential binding* chiffré de MCPHub.
+- Aucun mot de passe, cookie, jeton ou contenu privé de projet ne doit être ajouté à GitHub, à une issue, à un prompt ou à un journal.
+- Ne jamais publier `mcp_settings.json`, `mcp_settings.json.credentials.json`, `mcp_settings.json.credentials.key`, les profils Chromium ou les sauvegardes MCPHub.
+- Les états OAuth/callback sont des secrets temporaires. Les journaux d'accès Nginx sont désactivés sur les hôtes Overleaf et MCPHub.
 
 ## Isolation
 
-- MCPHub sélectionne les identifiants depuis le principal authentifié côté serveur ; un utilisateur ne peut pas choisir l'identité d'un autre.
-- Chaque utilisateur possède un binding chiffré distinct et un processus stdio distinct.
-- Les dossiers de navigateur/synchronisation locaux sont créés sous `/dev/shm`, en permissions 0700, puis supprimés à la fermeture du runtime.
+- MCPHub résout l'identité depuis la session/JWT authentifié, pas depuis un username transmis par le client.
+- Chaque utilisateur dispose d'un binding chiffré distinct et d'un processus stdio MCP distinct.
+- Le cookie jar, le profil Chromium et le dossier local de synchronisation sont créés dans un dossier temporaire distinct sous `/dev/shm`, en permissions 0700, puis nettoyés à la fermeture du runtime.
+- L'administrateur du Docker host reste une autorité de confiance. Cette séparation au niveau MCPHub ne constitue pas un conteneur Linux indépendant par utilisateur.
 
-## Signaler un problème
+## Signalement
 
-Ne publie pas de cookies, mots de passe, jetons, URLs de callback complètes ou contenu de projets privés. Fournis uniquement les étapes reproductibles et des journaux expurgés.
+Ne publie pas de mots de passe, cookies, jetons, paramètres de callback complets ou contenu privé de projets. Fournis des étapes reproductibles et des journaux expurgés.

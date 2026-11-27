@@ -9,6 +9,7 @@ credential-binding API for the already-authenticated MCPHub user.
 from __future__ import annotations
 
 import json
+import html
 import os
 import secrets
 import threading
@@ -248,6 +249,8 @@ class Handler(BaseHTTPRequestHandler):
             now = time.time()
             for key in [k for k, v in PENDING.items() if v["expires"] < now]:
                 PENDING.pop(key, None)
+            if len(PENDING) >= 2000:
+                return send_json(self, 429, {"success": False, "message": "Trop de connexions en attente. Réessaie dans quelques minutes."})
             PENDING[state] = {"username": username, "token": token, "hub_cookie": cookie, "expires": now + STATE_TTL}
         callback = "/mcp-auth/callback?state=" + state
         authorization_url = OVERLEAF + "/login?redir=" + quote(callback, safe="")
@@ -276,8 +279,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.finish_page(200, "Overleaf connecté", "Le compte Overleaf est lié au compte MCPHub « " + flow["username"] + " ». Tu peux fermer cet onglet et reprendre dans ChatGPT ou Claude.")
 
     def finish_page(self, code: int, title: str, message: str):
-        safe_title = title.replace("<", "&lt;").replace(">", "&gt;")
-        safe_message = message.replace("<", "&lt;").replace(">", "&gt;")
+        safe_title = html.escape(title, quote=True)
+        safe_message = html.escape(message, quote=True)
         body = ("<!doctype html><html lang='fr'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>" + safe_title + "</title><body style='font:16px system-ui;max-width:620px;margin:12vh auto;padding:24px;background:#10131b;color:#f5f7ff'><h1>" + safe_title + "</h1><p>" + safe_message + "</p><p><a style='color:#9bb2ff' href='" + PUBLIC_HUB_ORIGIN + "/overleaf-connect/'>Retour au portail Overleaf MCP</a></p></body></html>").encode()
         self.send_response(code)
         self.send_header("Content-Type", "text/html; charset=utf-8")

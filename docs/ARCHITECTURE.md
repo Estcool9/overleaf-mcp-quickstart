@@ -4,53 +4,53 @@
 
 ```text
 Claude / ChatGPT
-   │  MCP Streamable HTTP + OAuth (MCPHub)
+   │ MCP Streamable HTTP + OAuth (MCPHub)
    ▼
 https://mcp.app.est1.dev/mcp
-   │  MCPHub auth, principal utilisateur
+   │ principal utilisateur authentifié
    ▼
-Serveur stdio overleaf-web-mcp (un runtime par username MCPHub)
-   │  Binding chiffré propre à cet utilisateur
+Processus stdio overleaf-web-mcp (un runtime par username MCPHub)
+   │ binding chiffré individuel
    ▼
 OVERLEAF_COOKIE_HEADER
-   │  Converti en cookie jar local mode 0600
+   │ conversion locale en cookie jar mode 0600
    ▼
 Overleaf CE https://overleaf.est1.dev
 ```
 
-## Liaison du compte Overleaf
+## Liaison d'un compte Overleaf
 
-1. L'utilisateur ouvre `/overleaf-connect/` sur la même origine que MCPHub et s'authentifie avec MCPHub.
-2. Le bridge appelle `GET /api/auth/user` (JWT) ou `GET /api/better-auth/user` (session BetterAuth) pour déterminer le principal depuis la session réelle. Aucun username fourni dans le corps ne peut sélectionner un autre compte.
-3. Le bridge génère un état aléatoire à usage unique, stocké en mémoire 10 minutes et associé à ce principal et à son credential MCPHub.
-4. Le navigateur est redirigé vers le login Overleaf avec le callback `/mcp-auth/callback?state=...` comme retour.
+1. L'utilisateur ouvre `/overleaf-connect/` sur la même origine que MCPHub et s'authentifie à MCPHub.
+2. Le bridge valide son identité via le JWT MCPHub ou son cookie BetterAuth. Aucun username fourni dans le formulaire ne peut sélectionner un autre compte.
+3. Un état aléatoire à usage unique est associé au principal et conservé en mémoire pendant 10 minutes.
+4. Le navigateur est redirigé vers le login Overleaf avec `/mcp-auth/callback?state=...` comme URL de retour.
 5. L'utilisateur saisit son mot de passe, son SSO ou sa 2FA exclusivement sur Overleaf.
-6. Le callback reçoit le cookie Overleaf du navigateur, vérifie que `GET /project` révèle une page authentifiée, puis appelle `PUT /api/credentials/overleaf` sous l'identité MCPHub mémorisée.
-7. MCPHub chiffre le binding avec AES-256-GCM et le lie au serveur `overleaf` et au username MCPHub. Le cookie n'est jamais écrit dans Git, dans la configuration serveur en clair, ni dans les logs d'accès.
+6. Le callback reçoit le cookie de session du navigateur, vérifie `GET /project`, puis appelle `PUT /api/credentials/overleaf` sous l'identité MCPHub mémorisée.
+7. MCPHub chiffre le binding avec AES-256-GCM et le lie au serveur `overleaf` et au username MCPHub.
 
 ## Isolation du runtime
 
-MCPHub crée un processus stdio séparé par `(server, username)`. Le wrapper crée à chaque lancement un dossier aléatoire sous `/dev/shm/overleaf-web-mcp/` et y place :
+MCPHub démarre un processus stdio séparé par `(server, username)`. Le wrapper crée à chaque lancement un dossier aléatoire sous `/dev/shm/overleaf-web-mcp/` et y place :
 
 - le cookie jar mode 0600 ;
-- le profil de configuration MCP/Chromium ;
+- le profil XDG/Chromium ;
 - le HOME temporaire ;
 - le dossier de synchronisation local.
 
-Le répertoire est supprimé à l'arrêt du processus. Les fichiers locaux de deux utilisateurs ne sont pas partagés. L'identité Overleaf et les projets accessibles sont contrôlés par la session enregistrée, non par le nom fourni par le client MCP.
+Le répertoire temporaire est supprimé à l'arrêt du runtime. Les espaces de synchronisation locaux ne sont pas partagés. L'identité Overleaf effective dépend du binding chiffré, pas d'un paramètre fourni dans l'appel MCP.
 
-## Routage et réseau
+## Routage
 
-- `mcp.app.est1.dev` reste le point d'accès HTTPS MCPHub.
-- `mcp.app.est1.dev/overleaf-connect/` est routé vers le bridge Docker privé en port 8012.
-- `overleaf.est1.dev/mcp-auth/` est routé vers ce même bridge pour le callback de l'authentification.
-- Le bridge est bindé sur `192.168.10.52:8012`, pas sur toutes les interfaces et pas sur Internet directement.
-- Le bridge communique avec MCPHub via le réseau Docker `mcphub-livesync`.
-- Les journaux d'accès NPM sont désactivés sur les hôtes MCPHub et Overleaf, car les URI de login/callback portent des paramètres OAuth temporaires.
+- `mcp.app.est1.dev` reste le point d'accès MCPHub en HTTPS.
+- `mcp.app.est1.dev/overleaf-connect/` route vers le bridge Docker privé sur le port 8012.
+- `overleaf.est1.dev/mcp-auth/` route le callback vers ce même bridge.
+- Le bridge est bindé sur `192.168.10.52:8012`, pas directement sur Internet.
+- Le bridge communique avec MCPHub via le réseau Docker privé `mcphub-livesync`.
+- Les journaux d'accès NPM sont désactivés sur les hôtes MCPHub et Overleaf pour ne pas enregistrer les paramètres OAuth et les états de callback.
 
-## Configuration MCPHub attendue
+## Configuration MCPHub installée
 
-Extrait conceptuel (la configuration installée contient aussi les autres serveurs et paramètres de l'instance) :
+Extrait conceptuel (le fichier réel contient aussi le reste de l'instance) :
 
 ```json
 {
@@ -75,23 +75,20 @@ Extrait conceptuel (la configuration installée contient aussi les autres serveu
       "owner": "admin",
       "visibility": "public",
       "credentialTemplate": [
-        {
-          "target": "env",
-          "name": "OVERLEAF_COOKIE_HEADER"
-        }
+        { "target": "env", "name": "OVERLEAF_COOKIE_HEADER" }
       ]
     }
   }
 }
 ```
 
-L'enregistrement OAuth dynamique est ouvert afin que ChatGPT et Claude puissent enregistrer leur client public. Cela ne rend pas l'accès MCP anonyme : `/oauth/authorize` redirige les personnes non connectées vers `/login`. Le test effectué a confirmé DCR HTTP 201, puis le retour d'une requête d'autorisation non authentifiée vers `/login`.
+L'enregistrement OAuth dynamique est ouvert afin que Claude et ChatGPT puissent créer un client public. Cela ne rend pas les outils anonymes : `/oauth/authorize` renvoie un utilisateur non connecté vers `/login`. Un test réel a confirmé l'enregistrement dynamique HTTP 201, puis la redirection d'une requête d'autorisation non authentifiée vers `/login`.
 
 ## Limites et exploitation
 
-- Seul `https://overleaf.est1.dev` est pris en charge pour le moment.
-- Le bridge conserve les états de login en mémoire ; un redémarrage pendant la phase de liaison impose de recommencer.
-- La session peut expirer ou être révoquée ; l'utilisateur doit relancer la liaison.
-- Les cookies ne doivent jamais être affichés, exportés, inclus dans les tickets ou dans les journaux.
-- Les bindings chiffrés dépendent de la clé MCPHub persistée. Sauvegarder séparément la clé et le volume de données MCPHub ; ne jamais pousser ces sauvegardes sur le dépôt public.
-- Un véritable login Overleaf doit être réalisé par chaque personne sur la page officielle. Aucun test du dépôt n'utilise ou ne stocke un mot de passe d'utilisateur.
+- Seule l'instance `https://overleaf.est1.dev` est configurée.
+- Les états de liaison sont en mémoire ; si le bridge redémarre pendant le login, l'utilisateur recommence.
+- Les sessions Overleaf expirent ou peuvent être révoquées ; le compte doit alors être relié à nouveau.
+- Les cookies ne doivent jamais être affichés, exportés ou ajoutés à un ticket.
+- Les bindings dépendent de la clé de chiffrement MCPHub persistée. Sauvegarder la clé et les données MCPHub séparément du dépôt public.
+- L'administrateur de l'hôte Docker reste une autorité de confiance : l'isolation est faite au niveau des identités/processus MCPHub, pas par un conteneur Linux distinct par utilisateur.
