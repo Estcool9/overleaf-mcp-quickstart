@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "overleaf": {
+      "command": "npx",
+      "args": ["-y", "overleaf-web-mcp", "serve"],
+      "env": {
+        "OVERLEAF_BASE_URL": "https://overleaf.est1.dev"
+      }
+    }
+  }
+}

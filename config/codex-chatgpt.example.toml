@@ -1,0 +1,7 @@
+# Add this block to your Codex / ChatGPT Desktop MCP config.
+# Keep other existing configuration entries.
+
+[mcp_servers.overleaf]
+command = "npx"
+args = ["-y", "overleaf-web-mcp", "serve"]
+env = { OVERLEAF_BASE_URL = "https://overleaf.est1.dev" }
