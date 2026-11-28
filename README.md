@@ -1,94 +1,142 @@
-# Overleaf MCP Est1 — Claude & ChatGPT
+# Overleaf Remote MCP Gateway
 
-Un serveur MCP distant pour l'instance Overleaf Est1 avec une **session Overleaf propre à chaque utilisateur**.
+**A reusable, per-user MCP deployment layer for Overleaf Web MCP.** Run it locally with any MCP client, package it as a standalone stdio container, or use the included MCPHub adapter as a reference multi-user deployment.
 
-- **Portail de liaison :** https://mcp.app.est1.dev/overleaf-connect/
-- **URL MCP :** https://mcp.app.est1.dev/mcp
-- **Overleaf :** https://overleaf.est1.dev
-- **Dépôt de déploiement :** https://github.com/Estcool9/overleaf-mcp-quickstart
+> This repository is an integration and deployment project. The underlying Overleaf tools are provided by the upstream, unofficial [`overleaf-web-mcp`](https://github.com/mhmdaskari/overleaf-web-mcp) project. This repository does not implement Overleaf's private APIs.
 
-## Démarrer
+[![CI](https://github.com/Estcool9/overleaf-mcp-quickstart/actions/workflows/ci.yml/badge.svg)](https://github.com/Estcool9/overleaf-mcp-quickstart/actions/workflows/ci.yml)
 
-1. Ouvre https://mcp.app.est1.dev/ et crée ton propre compte MCPHub ou connecte-toi.
-2. Ouvre https://mcp.app.est1.dev/overleaf-connect/ et authentifie-toi à MCPHub.
-3. Clique sur **Continuer vers Overleaf**.
-4. Sur la page officielle `overleaf.est1.dev`, connecte-toi avec TON compte Overleaf, ton SSO ou ta 2FA.
-5. Overleaf revient automatiquement au portail. La liaison est alors enregistrée dans ton compte MCPHub.
-6. Ajoute `https://mcp.app.est1.dev/mcp` à Claude ou ChatGPT, puis termine l'autorisation OAuth avec le même compte MCPHub.
+## What it provides
 
-**Ne transmets jamais ton mot de passe Overleaf à ChatGPT, Claude, MCPHub, un administrateur ou ce dépôt.** Le mot de passe est saisi uniquement sur le site Overleaf. Notre bridge ne reçoit que le cookie de session renvoyé par le navigateur après une connexion réussie.
+- **Host-neutral stdio launcher** with a documented environment contract for MCP hosts that can start a separate process for each user.
+- **Per-process session isolation**: each launcher invocation gets a private temporary home, XDG profile, cookie jar, and local sync directory. Runtime files are created with restrictive permissions and removed when the process exits.
+- **Configurable Overleaf origin** for Overleaf.com and compatible self-hosted Overleaf deployments.
+- **Standalone Docker image recipe** for hosts that launch MCP servers through Docker.
+- **MCPHub reference adapter** with a browser-based account-linking bridge and per-user encrypted credential bindings.
+- **Security and verification documentation** that distinguishes automated checks from tests requiring real Overleaf accounts.
 
-## Connecter Claude
+## Choose a deployment model
 
-Les connecteurs MCP distants sont disponibles dans Claude, Claude Desktop et Cowork selon les offres et restrictions du compte.
+| Scenario | Recommended path | Multi-user model |
+|---|---|---|
+| Personal workstation | Use upstream `overleaf-web-mcp` directly | One local user and one private session |
+| Another MCP host | Use `server/entrypoint.sh` or `server/Dockerfile` | The host must inject a user-scoped session and launch a separate process per authenticated user |
+| Shared MCPHub deployment | Use `bridge/` and the MCPHub adapter | One encrypted Overleaf credential binding and one stdio process per MCPHub username |
 
-1. Dans Claude, ouvre **Customize → Connectors**.
-2. Choisis **Add → Custom → Web** (les libellés peuvent varier).
-3. Nom : `Overleaf Est1`.
-4. URL : `https://mcp.app.est1.dev/mcp`.
-5. Active une authentification avec connexion OAuth. Pour le client OAuth, choisis **Register automatically** lorsque cette option est proposée.
-6. Termine la connexion sur MCPHub avec ton compte utilisateur.
-7. Active le connecteur dans la conversation.
+**Important:** the generic launcher is transport- and host-neutral, but credential storage and browser callback are host-specific. MCPHub is the only complete shared-account adapter included today. Other shared MCP hosts must implement the integration contract in [MCP host integration](docs/MCP-HOST-INTEGRATION.md). Do not assume that a normal shared MCP process is multi-tenant safe.
 
-Guide officiel : https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp
+## Quick start: local personal use
 
-## Connecter ChatGPT
+For a single user, the simplest and most portable setup is the upstream server itself. Node.js 20 or newer is required.
 
-La prise en charge des serveurs MCP personnalisés dans ChatGPT Web dépend de l'offre et des autorisations de l'espace de travail. Au moment de la dernière vérification, le Centre d'aide OpenAI indique les connexions MCP personnalisées pour ChatGPT **Business et Enterprise/Edu** ; les administrateurs peuvent limiter qui crée ou publie les connecteurs.
-
-Dans un espace de travail autorisé :
-
-1. Ouvre **Plugins**.
-2. Sélectionne **+ → Add custom MCP server**.
-3. Nom : `Overleaf Est1`.
-4. URL HTTPS : `https://mcp.app.est1.dev/mcp`.
-5. Choisis OAuth / Sign in.
-6. Termine la connexion sur la page MCPHub avec ton compte utilisateur.
-
-Guide officiel : https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt
-
-Le serveur prend en charge le flux OAuth/MCP distant. Ce dépôt ne peut cependant pas débloquer les restrictions de formule ou de workspace imposées par OpenAI.
-
-## Isolation et confidentialité
-
-- Chaque personne utilise son propre compte MCPHub.
-- MCPHub chiffre les *personal credential bindings* avec AES-256-GCM.
-- MCPHub démarre un processus Overleaf distinct par principal authentifié.
-- Le cookie jar, le profil de configuration et les fichiers de synchronisation temporaires sont créés dans un dossier aléatoire distinct sous `/dev/shm` pour chaque runtime.
-- Les autorisations de projets restent celles du compte Overleaf lié.
-- Les états de liaison sont aléatoires, à usage unique et expirent après 10 minutes.
-- Le bridge n'écrit aucun cookie, mot de passe, token ou état dans ses logs. Les journaux d'accès Nginx sont désactivés sur les hôtes MCPHub et Overleaf afin de ne pas enregistrer les paramètres OAuth/callback.
-- L'administrateur de l'hôte Docker reste un administrateur de confiance : cette isolation est au niveau des identités/processus MCPHub, pas un conteneur Linux distinct par personne.
-
-## Périmètre actuel
-
-Cette instance accepte actuellement **Overleaf Est1 uniquement** : `https://overleaf.est1.dev`. Il faut un compte sur cette instance. Les comptes Overleaf publics (`www.overleaf.com`) et les autres instances auto-hébergées ne sont pas encore configurés.
-
-Une session Overleaf peut expirer ou être révoquée. Dans ce cas, retourne au portail et relie à nouveau ton compte. Les outils d'écriture, de suppression et de compilation peuvent modifier tes projets : vérifie les actions avant de les autoriser.
-
-## Déploiement
-
-- Code du bridge : [bridge/](bridge/)
-- Architecture : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- Vérifications réalisées : [docs/VERIFICATION.md](docs/VERIFICATION.md)
-- Politique de sécurité : [SECURITY.md](SECURITY.md)
-
-Sur le Docker host, le bridge est déployé sous `/opt/overleaf-mcp-bridge`, conteneur `overleaf-mcp-auth-bridge`, réseau Docker privé `mcphub-livesync`, écoute LAN `192.168.10.52:8012`. Il n'est pas directement exposé sur Internet : Nginx Proxy Manager ne publie que les deux routes de liaison et callback nécessaires.
-
-Contrôles d'exploitation :
-
-```sh
-cd /opt/overleaf-mcp-bridge
-docker compose -f compose.yaml ps
-docker inspect --format '{{.State.Status}} {{.State.Health.Status}}' overleaf-mcp-auth-bridge
-curl -fsS http://192.168.10.52:8012/healthz
-docker inspect --format '{{.State.Status}} {{.RestartCount}}' mcphub
+```bash
+# Sign in to Overleaf using the upstream browser flow.
+OVERLEAF_BASE_URL=https://www.overleaf.com npx --yes overleaf-web-mcp@1.4.1 login
 ```
 
-**Ne publie jamais** `mcp_settings.json`, `mcp_settings.json.credentials.json`, `mcp_settings.json.credentials.key`, les cookies, les profils Chromium ou les sauvegardes MCPHub.
+Add the following to the MCP configuration for your client (Claude Desktop, Cursor, VS Code, Codex, Claude Code, or another stdio-capable client):
 
-## Sources et licences
+```json
+{
+  "mcpServers": {
+    "overleaf": {
+      "command": "npx",
+      "args": ["--yes", "overleaf-web-mcp@1.4.1", "serve"],
+      "env": {
+        "OVERLEAF_BASE_URL": "https://www.overleaf.com"
+      }
+    }
+  }
+}
+```
 
-- Connecteur upstream : https://github.com/mhmdaskari/overleaf-web-mcp (MIT)
-- MCPHub : https://github.com/samanhappy/mcphub
-- Le code du bridge ajouté à ce dépôt est sous licence MIT ; les composants upstream conservent leurs licences.
+For a self-hosted instance, use the same `OVERLEAF_BASE_URL` for login and server execution:
+
+```bash
+OVERLEAF_BASE_URL=https://overleaf.example.org npx --yes overleaf-web-mcp@1.4.1 login
+```
+
+The upstream project maintains the current client-specific setup, tool reference, configuration, and troubleshooting guides: <https://mhmdaskari.github.io/overleaf-web-mcp/>.
+
+## Generic host integration
+
+The launcher in `server/entrypoint.sh` accepts a cookie header supplied by the MCP host's secret manager through `OVERLEAF_COOKIE_HEADER`. It converts that header into a private Netscape cookie jar, clears the environment variable before starting the MCP child process, and creates a fresh runtime directory for each process.
+
+Build the standalone stdio image:
+
+```bash
+docker build \
+  --build-arg OVERLEAF_WEB_MCP_VERSION=1.4.1 \
+  -f server/Dockerfile \
+  -t overleaf-web-mcp:local .
+```
+
+A stdio-capable host can launch one container per user. The example below deliberately passes the cookie through the host environment; populate that variable from a secret manager, not from a committed MCP config file:
+
+```json
+{
+  "mcpServers": {
+    "overleaf": {
+      "command": "docker",
+      "args": [
+        "run", "--rm", "-i",
+        "--env", "OVERLEAF_BASE_URL=https://www.overleaf.com",
+        "--env", "OVERLEAF_COOKIE_HEADER",
+        "overleaf-web-mcp:local"
+      ]
+    }
+  }
+}
+```
+
+The Docker image does not include a desktop browser. It expects a session to be injected by the host and disables the upstream browser sign-in effect by default. For local sign-in, use the upstream `login` command on the user's workstation. For a shared service, implement the host-specific identity and credential-store adapter described in [MCP host integration](docs/MCP-HOST-INTEGRATION.md).
+
+## MCPHub reference deployment
+
+The `bridge/` directory contains the reference MCPHub adapter:
+
+1. The user authenticates to MCPHub in the browser.
+2. The bridge validates the authenticated MCPHub principal and creates a short-lived, single-use state.
+3. The browser authenticates directly with the configured Overleaf instance (including SSO or 2FA).
+4. The callback validates the Overleaf session and stores the cookie using MCPHub's per-user encrypted credential-binding API.
+5. MCPHub injects the matching binding into that user's stdio process, which is launched with a private runtime workspace.
+
+See [bridge deployment](bridge/README.md) and [architecture](docs/ARCHITECTURE.md). The bridge is an adapter for MCPHub's API, not a universal authentication provider.
+
+## Capabilities inherited from upstream
+
+The upstream server can list and manage projects, browse and update files, apply revision-checked edits, optionally use tracked changes, parse and update LaTeX sections, compile projects, manage review comments, and inspect recent project history. Exact tools and availability depend on the pinned upstream release and the target Overleaf deployment.
+
+## Security model and limitations
+
+- Never put an Overleaf password, session cookie, credential-binding file, or encryption key in Git, an issue, a log, or an MCP config committed to source control.
+- Shared deployments must authenticate each caller and resolve their identity from the host's authenticated context, never from a user-supplied username or project ID.
+- Each user must receive their own credential binding and process. A shared process with one global cookie is **not** a multi-user deployment.
+- The launcher isolates runtime files; it is not an operating-system sandbox. The host/container administrator remains trusted. For stronger tenant isolation, run each user's MCP process in a separate container or OS account.
+- `overleaf-web-mcp` uses unofficial, browser-facing Overleaf APIs. Upstream compatibility, account entitlements, and Overleaf terms may change.
+
+Read [SECURITY.md](SECURITY.md) before exposing the service to other users.
+
+## Project layout
+
+```text
+server/       Host-neutral stdio launcher and standalone Dockerfile
+bridge/       MCPHub reference auth/callback adapter and deployment template
+docs/         Architecture, host integration, multi-user model, verification
+tests/        Cookie conversion and concurrent-runtime isolation tests
+.github/      CI workflow
+```
+
+## Development
+
+```bash
+node --test tests/*.test.mjs
+sh -n server/entrypoint.sh bridge/overleaf-web-mcp-user.sh
+python -m py_compile bridge/bridge.py
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for change and release guidance.
+
+## License
+
+The integration code in this repository is licensed under the MIT License. The upstream `overleaf-web-mcp` package is a separate project and remains subject to its own license and terms.
