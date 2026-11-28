@@ -146,3 +146,11 @@ The integration code in this repository is licensed under the MIT License. The u
 ## Auteur et portfolio
 
 Ce projet est développé et maintenu par **[Esteban Bueno](https://est1.dev/)**. Retrouvez son parcours et ses autres projets techniques sur [est1.dev](https://est1.dev/).
+
+
+## Related projects
+
+- [Open WebUI Infrastructure Helper](https://github.com/Estcool9/openwebui-infrastructure-helper) is a companion skill for safely operating the infrastructure around MCP servers (Open Terminal, Linux, Docker, Proxmox, networking and OAuth troubleshooting). It is generic and contains no personal machine inventory.
+- [Estcool9 public project index](https://github.com/Estcool9/estcool9-projects) groups the public repositories and integrations.
+
+The infrastructure skill does not replace this Overleaf-specific gateway. It complements it with operational safety procedures. The MCPHub shadow-identity variant is maintained separately and should be treated as an adapter-specific deployment, not as the default configuration in this repository.
