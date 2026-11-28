@@ -140,3 +140,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for change and release guidance.
 ## License
 
 The integration code in this repository is licensed under the MIT License. The upstream `overleaf-web-mcp` package is a separate project and remains subject to its own license and terms.
+
+---
+
+## Auteur et portfolio
+
+Ce projet est développé et maintenu par **[Esteban Bueno](https://est1.dev/)**. Retrouvez son parcours et ses autres projets techniques sur [est1.dev](https://est1.dev/).
