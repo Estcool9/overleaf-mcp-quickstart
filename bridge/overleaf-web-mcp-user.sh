@@ -2,8 +2,9 @@
 set -eu
 umask 077
 
-: "${OVERLEAF_COOKIE_HEADER:?Per-user Overleaf session is not connected. Open https://mcp.app.est1.dev/overleaf-connect/ first.}"
-
+# Start with an empty isolated cookie jar when this MCPHub user has not linked
+# Overleaf yet. This keeps tools discoverable so the user can run sign_in or
+# use the per-user connect portal. A linked user's cookie is injected by MCPHub.
 BASE="/dev/shm/overleaf-web-mcp"
 mkdir -p "$BASE"
 chmod 0700 "$BASE"
@@ -31,7 +32,12 @@ export OVERLEAF_LOCAL_WRITE_ROOTS="$USER_ROOT/files"
 export OVERLEAF_TOOLSETS="account,projects,files,sync,sections,compile,history"
 export OVERLEAF_ALLOWED_EFFECTS="overleaf-read,overleaf-write,overleaf-delete,project-lifecycle,compile,local-read,local-write,sign-in"
 
-node /app/data/overleaf-cookie-header-to-jar.mjs "$OVERLEAF_COOKIE_JAR_FILE"
+if [ -n "${OVERLEAF_COOKIE_HEADER:-}" ]; then
+  node /app/data/overleaf-cookie-header-to-jar.mjs "$OVERLEAF_COOKIE_JAR_FILE"
+else
+  printf "# Netscape HTTP Cookie File\n" > "$OVERLEAF_COOKIE_JAR_FILE"
+  chmod 0600 "$OVERLEAF_COOKIE_JAR_FILE"
+fi
 
 if ! pgrep -x Xvfb >/dev/null 2>&1; then
   nohup /usr/bin/Xvfb :99 -screen 0 1440x900x24 -nolisten tcp -ac >/app/data/overleaf-web-config/xvfb.log 2>&1 </dev/null &
