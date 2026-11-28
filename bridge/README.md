@@ -1,36 +1,42 @@
-# Bridge Overleaf MCP — déploiement Est1
+# MCPHub reference authentication bridge
 
-Ce bridge est servi dans un conteneur Docker privé. Il fournit le portail d'association et le callback navigateur ; il ne s'agit pas lui-même du serveur MCP.
+This bridge is a **host-specific adapter** for MCPHub. It is not the Overleaf MCP server itself and it is not a generic OAuth server. Its responsibilities are to authenticate an MCPHub principal, run the browser-based Overleaf hand-off, validate the returned session cookie, and store that cookie in the same principal's encrypted MCPHub credential binding.
 
-## Déploiement courant
+## Components
 
-- Host : Docker `192.168.10.52`
-- Répertoire : `/opt/overleaf-mcp-bridge`
-- Service : `overleaf-mcp-auth-bridge`
-- Réseau : `mcphub-livesync`
-- Bind LAN : `192.168.10.52:8012`
-- Health : `http://192.168.10.52:8012/healthz`
-- Public portal : `https://mcp.app.est1.dev/overleaf-connect/`
-- Overleaf callback : `https://overleaf.est1.dev/mcp-auth/callback`
+- `bridge.py` — browser portal, short-lived state management, Overleaf callback validation, and MCPHub credential-binding API calls.
+- `overleaf-web-mcp-user.sh` — MCPHub stdio wrapper; configures the MCPHub-specific CLI path and invokes the host-neutral launcher.
+- `overleaf-cookie-header-to-jar.mjs` — converts a cookie header into a private Netscape cookie jar scoped to `OVERLEAF_BASE_URL`.
+- `../server/entrypoint.sh` — shared per-process runtime launcher.
 
-## Fichiers
+## Configuration
 
-- `bridge.py` : portail et callback temporaire, sans logs de requêtes.
-- `compose.yaml` : exposition sur le LAN seulement, réseau privé MCPHub, rootfs read-only, capabilities supprimées et healthcheck.
-- `overleaf-web-mcp-user.sh` : wrapper stdio qui matérialise un cookie jar et un espace temporaire par runtime authentifié.
-- `overleaf-cookie-header-to-jar.mjs` : convertit le cookie browser vers Netscape cookie jar, mode 0600.
+The bridge reads these environment variables:
 
-## Redéployer le bridge
+| Variable | Purpose |
+|---|---|
+| `HUB_URL` | Internal MCPHub origin, e.g. `http://mcphub:3000` |
+| `PUBLIC_HUB_ORIGIN` | Public MCPHub origin used by the portal and host checks |
+| `OVERLEAF_BASE_URL` | Public Overleaf origin used for login and callback validation |
+| `STATE_TTL_SECONDS` | Lifetime of a browser-linking state; defaults to 600 seconds |
 
-Copier le dossier vers `/opt/overleaf-mcp-bridge`, puis :
+The Overleaf reverse proxy must route `/mcp-auth/callback` on the configured Overleaf host to this bridge. The MCPHub reverse proxy must route `/overleaf-connect/` to the bridge. Keep the bridge port private; expose only the required HTTPS paths through the reverse proxy.
 
-```sh
-cd /opt/overleaf-mcp-bridge
-docker compose -f compose.yaml up -d --build
-docker inspect --format '{{.State.Status}} {{.State.Health.Status}}' overleaf-mcp-auth-bridge
-curl -fsS http://192.168.10.52:8012/healthz
-```
+## Deploying the reference adapter
 
-Le wrapper stdio et le convertisseur Node sont copiés dans le volume de données MCPHub sous `/opt/mcphub/data/`. Le wrapper doit être exécutable en mode 0700.
+1. Build and run the bridge container using `compose.yaml` and a private Docker network shared with MCPHub.
+2. Configure the reverse proxy routes described above.
+3. Install `server/entrypoint.sh` into the MCPHub container data directory as `/app/data/overleaf-mcp-entrypoint.sh`.
+4. Install `overleaf-cookie-header-to-jar.mjs` as `/app/data/overleaf-cookie-header-to-jar.mjs`.
+5. Install `overleaf-web-mcp-user.sh` as `/app/data/overleaf-web-mcp-user.sh` and make it executable with mode `0700`.
+6. Configure MCPHub's `overleaf` stdio server to launch that wrapper and inject the user's personal `OVERLEAF_COOKIE_HEADER` binding.
 
-Ne monte pas le fichier de configuration MCPHub complet, les cookies, les clés de chiffrement ou les fichiers de profil dans ce dépôt. Ne publie pas le port 8012 sur l'Internet public : Nginx Proxy Manager effectue le routage HTTPS.
+The bridge's credential-binding API is MCPHub-specific. For another host, build an adapter that follows [the host integration contract](../docs/MCP-HOST-INTEGRATION.md); do not reuse MCPHub API calls.
+
+## Operational safety
+
+- Do not publish the bridge port directly to the Internet.
+- Do not log request URLs, callback state, cookies, MCPHub tokens, or request headers.
+- Do not commit MCPHub configuration, credential databases, encryption keys, or backups.
+- Treat the Docker host and MCPHub administrator as trusted operators.
+- The bridge stores pending state in process memory; if it restarts during a login, the user must restart the linking flow.

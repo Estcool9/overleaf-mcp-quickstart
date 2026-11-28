@@ -1,21 +1,30 @@
-# Politique de sécurité
+# Security policy
 
-## Identifiants
+## Scope
 
-- Le mot de passe Overleaf est saisi uniquement sur `https://overleaf.est1.dev`.
-- Le bridge ne reçoit que le cookie de session émis après une connexion navigateur.
-- Le cookie est envoyé sur HTTPS au callback, vérifié via `/project`, puis enregistré dans le *personal credential binding* chiffré de MCPHub.
-- Aucun mot de passe, cookie, jeton ou contenu privé de projet ne doit être ajouté à GitHub, à une issue, à un prompt ou à un journal.
-- Ne jamais publier `mcp_settings.json`, `mcp_settings.json.credentials.json`, `mcp_settings.json.credentials.key`, les profils Chromium ou les sauvegardes MCPHub.
-- Les états OAuth/callback sont des secrets temporaires. Les journaux d'accès Nginx sont désactivés sur les hôtes Overleaf et MCPHub.
+This repository contains an MCP runtime launcher and a reference browser callback / credential adapter. The upstream Overleaf protocol implementation is maintained separately by [`mhmdaskari/overleaf-web-mcp`](https://github.com/mhmdaskari/overleaf-web-mcp).
 
-## Isolation
+## Credential handling
 
-- MCPHub résout l'identité depuis la session/JWT authentifié, pas depuis un username transmis par le client.
-- Chaque utilisateur dispose d'un binding chiffré distinct et d'un processus stdio MCP distinct.
-- Le cookie jar, le profil Chromium et le dossier local de synchronisation sont créés dans un dossier temporaire distinct sous `/dev/shm`, en permissions 0700, puis nettoyés à la fermeture du runtime.
-- L'administrateur du Docker host reste une autorité de confiance. Cette séparation au niveau MCPHub ne constitue pas un conteneur Linux indépendant par utilisateur.
+- Users enter their Overleaf password, SSO credentials, and second factor only on their configured Overleaf origin.
+- The MCPHub bridge receives the browser's session cookie only after a successful Overleaf login and validates it against the configured instance before storage.
+- The reference adapter stores the cookie using MCPHub's per-user encrypted credential-binding API. Other host adapters must use an equivalent user-scoped secret store.
+- The stdio launcher creates a per-process cookie jar with mode `0600`, uses a private runtime directory, and removes that directory when the process exits.
+- The launcher unsets `OVERLEAF_COOKIE_HEADER` before starting the MCP server child process.
+- Never commit cookies, passwords, bearer tokens, credential databases, encryption keys, browser profiles, backups, or real project content.
 
-## Signalement
+## Multi-user deployment requirements
 
-Ne publie pas de mots de passe, cookies, jetons, paramètres de callback complets ou contenu privé de projets. Fournis des étapes reproductibles et des journaux expurgés.
+A shared deployment is only suitable for multiple users when all of the following hold:
+
+1. The MCP host authenticates the caller and derives identity from its authenticated session.
+2. Credential reads and writes are bound to that identity; callers cannot select another user's binding.
+3. The host launches a distinct stdio process for each user and injects only that user's credential.
+4. Runtime directories, cookie jars, local sync roots, and browser profiles are not shared across users.
+5. The host administrator and container/OS administrator are treated as trusted operators.
+
+The launcher provides process-level file isolation, not a security boundary against a hostile process running under the same OS identity. Use separate containers or OS accounts for stronger tenant isolation.
+
+## Reporting a vulnerability
+
+Do not open a public issue containing credentials, callback URLs with state values, private Overleaf content, or exploit details. Use GitHub's private vulnerability reporting for this repository when available, or contact the maintainer through the repository's private contact channel.

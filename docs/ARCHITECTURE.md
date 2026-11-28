@@ -1,94 +1,65 @@
-# Architecture du service Overleaf MCP Est1
+# Architecture
 
-## Parcours d'authentification
+## Components
 
 ```text
-Claude / ChatGPT
-   │ MCP Streamable HTTP + OAuth (MCPHub)
+MCP client
+   │ MCP stdio
    ▼
-https://mcp.app.est1.dev/mcp
-   │ principal utilisateur authentifié
+MCP host / per-user process manager
+   │ authenticated principal + user-scoped secret
    ▼
-Processus stdio overleaf-web-mcp (un runtime par username MCPHub)
-   │ binding chiffré individuel
-   ▼
-OVERLEAF_COOKIE_HEADER
-   │ conversion locale en cookie jar mode 0600
-   ▼
-Overleaf CE https://overleaf.est1.dev
+server/entrypoint.sh
+   ├── unique private runtime directory
+   ├── per-process HOME and XDG_CONFIG_HOME
+   ├── per-process cookie jar (0600)
+   ├── per-process local sync root
+   └── upstream overleaf-web-mcp CLI
+           │ HTTPS + browser-facing Overleaf APIs
+           ▼
+      configured Overleaf instance
 ```
 
-## Liaison d'un compte Overleaf
+The launcher is independent of MCPHub and starts the upstream MCP server over stdio. It does not expose a network listener or implement OAuth. The MCP host is responsible for authenticating clients and supplying the correct session secret for each process.
 
-1. L'utilisateur ouvre `/overleaf-connect/` sur la même origine que MCPHub et s'authentifie à MCPHub.
-2. Le bridge valide son identité via le JWT MCPHub ou son cookie BetterAuth. Aucun username fourni dans le formulaire ne peut sélectionner un autre compte.
-3. Un état aléatoire à usage unique est associé au principal et conservé en mémoire pendant 10 minutes.
-4. Le navigateur est redirigé vers le login Overleaf avec `/mcp-auth/callback?state=...` comme URL de retour.
-5. L'utilisateur saisit son mot de passe, son SSO ou sa 2FA exclusivement sur Overleaf.
-6. Le callback reçoit le cookie de session du navigateur, vérifie `GET /project`, puis appelle `PUT /api/credentials/overleaf` sous l'identité MCPHub mémorisée.
-7. MCPHub chiffre le binding avec AES-256-GCM et le lie au serveur `overleaf` et au username MCPHub.
+## Runtime contract
 
-## Isolation du runtime
+| Variable | Purpose |
+|---|---|
+| `OVERLEAF_BASE_URL` | Overleaf origin; defaults to `https://www.overleaf.com` |
+| `OVERLEAF_COOKIE_HEADER` | Session cookie header injected by a trusted credential provider |
+| `OVERLEAF_COOKIE_HELPER` | Path to the cookie-header conversion helper |
+| `OVERLEAF_MCP_CLI` | Path to the upstream `overleaf-web-mcp` CLI entrypoint |
+| `OVERLEAF_RUNTIME_ROOT` | Parent for short-lived process workspaces; defaults to `/dev/shm/overleaf-web-mcp` |
+| `OVERLEAF_LOCAL_READ_ROOTS` / `OVERLEAF_LOCAL_WRITE_ROOTS` | Local sync paths visible to the upstream server |
+| `OVERLEAF_ALLOWED_EFFECTS` / `OVERLEAF_TOOLSETS` | Upstream server policy and toolset controls, passed through from the host |
 
-MCPHub démarre un processus stdio séparé par `(server, username)`. Le wrapper crée à chaque lancement un dossier aléatoire sous `/dev/shm/overleaf-web-mcp/` et y place :
+If no cookie is supplied, the launcher creates an empty private jar so that the MCP process can start and report an unauthenticated state. This is useful for tool discovery and initial host setup; it does not make Overleaf operations work until a valid session is injected.
 
-- le cookie jar mode 0600 ;
-- le profil XDG/Chromium ;
-- le HOME temporaire ;
-- le dossier de synchronisation local.
+## MCPHub reference adapter
 
-Le répertoire temporaire est supprimé à l'arrêt du runtime. Les espaces de synchronisation locaux ne sont pas partagés. L'identité Overleaf effective dépend du binding chiffré, pas d'un paramètre fourni dans l'appel MCP.
+The `bridge/bridge.py` service is currently the only complete shared-host adapter in this repository. It validates the MCPHub user, creates an opaque single-use state, redirects the browser to the configured Overleaf origin, validates the returned session, and calls MCPHub's personal credential-binding endpoint. MCPHub encrypts that user's credential binding and starts a distinct stdio process for the `(server, username)` principal.
 
-## Routage
+The MCPHub wrapper supplies the server CLI path, toolsets, and allowed effects, then invokes the shared launcher. The callback bridge and the stdio runtime are separate components: the bridge handles browser login and credential storage; the launcher handles one user's local process state.
 
-- `mcp.app.est1.dev` reste le point d'accès MCPHub en HTTPS.
-- `mcp.app.est1.dev/overleaf-connect/` route vers le bridge Docker privé sur le port 8012.
-- `overleaf.est1.dev/mcp-auth/` route le callback vers ce même bridge.
-- Le bridge est bindé sur `192.168.10.52:8012`, pas directement sur Internet.
-- Le bridge communique avec MCPHub via le réseau Docker privé `mcphub-livesync`.
-- Les journaux d'accès NPM sont désactivés sur les hôtes MCPHub et Overleaf pour ne pas enregistrer les paramètres OAuth et les états de callback.
+## Isolation boundaries
 
-## Configuration MCPHub installée
+For every launcher invocation:
 
-Extrait conceptuel (le fichier réel contient aussi le reste de l'instance) :
+- A random directory is created under the configured runtime root.
+- The directory, `HOME`, XDG configuration, local sync area, and cookie jar are private to that process.
+- Cookie-header conversion is scoped to the hostname in `OVERLEAF_BASE_URL`.
+- The raw cookie environment variable is removed before the MCP server process starts.
+- The runtime directory is removed on normal process exit or handled termination.
 
-```json
-{
-  "systemConfig": {
-    "auth": { "allowRegistration": true },
-    "routing": { "skipAuth": false },
-    "oauthServer": {
-      "enabled": true,
-      "dynamicRegistration": {
-        "enabled": true,
-        "requiresAuthentication": false,
-        "allowedGrantTypes": ["authorization_code", "refresh_token"]
-      }
-    }
-  },
-  "mcpServers": {
-    "overleaf": {
-      "type": "stdio",
-      "command": "/bin/sh",
-      "args": ["/app/data/overleaf-web-mcp-user.sh"],
-      "enabled": true,
-      "owner": "admin",
-      "visibility": "public",
-      "credentialTemplate": [
-        { "target": "env", "name": "OVERLEAF_COOKIE_HEADER" }
-      ]
-    }
-  }
-}
-```
+This is process-level isolation only. Processes in the same container and running under the same OS user are not protected from a malicious peer with arbitrary code execution. A multi-tenant operator needing a stronger boundary should use one container or OS account per tenant.
 
-L'enregistrement OAuth dynamique est ouvert afin que Claude et ChatGPT puissent créer un client public. Cela ne rend pas les outils anonymes : `/oauth/authorize` renvoie un utilisateur non connecté vers `/login`. Un test réel a confirmé l'enregistrement dynamique HTTP 201, puis la redirection d'une requête d'autorisation non authentifiée vers `/login`.
+## Extending to another MCP host
 
-## Limites et exploitation
+A new host adapter must implement the requirements in [MCP host integration](MCP-HOST-INTEGRATION.md). Do not reuse the MCPHub bridge endpoints as if they were generic OAuth endpoints; they are MCPHub-specific API calls.
 
-- Seule l'instance `https://overleaf.est1.dev` est configurée.
-- Les états de liaison sont en mémoire ; si le bridge redémarre pendant le login, l'utilisateur recommence.
-- Les sessions Overleaf expirent ou peuvent être révoquées ; le compte doit alors être relié à nouveau.
-- Les cookies ne doivent jamais être affichés, exportés ou ajoutés à un ticket.
-- Les bindings dépendent de la clé de chiffrement MCPHub persistée. Sauvegarder la clé et les données MCPHub séparément du dépôt public.
-- L'administrateur de l'hôte Docker reste une autorité de confiance : l'isolation est faite au niveau des identités/processus MCPHub, pas par un conteneur Linux distinct par utilisateur.
+## Compatibility notes
+
+- The upstream server speaks MCP over stdio. This repository does not turn it into Streamable HTTP by itself.
+- The upstream project uses unofficial Overleaf browser-facing APIs; Overleaf may change them.
+- The callback bridge requires the configured Overleaf reverse proxy to route the callback path to the bridge. Self-hosted deployments must configure that route explicitly.
