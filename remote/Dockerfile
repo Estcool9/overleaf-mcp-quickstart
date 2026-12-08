@@ -10,10 +10,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 libs
 WORKDIR /opt/overleaf-remote
 COPY remote/requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt
-COPY server/entrypoint.sh /usr/local/bin/overleaf-mcp-entrypoint.sh
-COPY bridge/overleaf-cookie-header-to-jar.mjs /usr/local/lib/overleaf-mcp/cookie-header-to-jar.mjs
-COPY remote /opt/overleaf-remote/remote
-RUN chmod 0755 /usr/local/bin/overleaf-mcp-entrypoint.sh
+COPY --chown=10001:10001 server/entrypoint.sh /usr/local/bin/overleaf-mcp-entrypoint.sh
+COPY --chown=10001:10001 bridge/overleaf-cookie-header-to-jar.mjs /usr/local/lib/overleaf-mcp/cookie-header-to-jar.mjs
+COPY --chown=10001:10001 remote /opt/overleaf-remote/remote
+RUN chmod 0755 /usr/local/bin/overleaf-mcp-entrypoint.sh \
+    && chmod 0644 /usr/local/lib/overleaf-mcp/cookie-header-to-jar.mjs \
+    && chmod -R u=rwX,go=rX /opt/overleaf-remote/remote
 USER 10001:10001
 EXPOSE 8013
 ENTRYPOINT ["python", "-m", "uvicorn", "remote.app:app_factory", "--factory", "--host", "0.0.0.0", "--port", "8013", "--no-access-log"]
