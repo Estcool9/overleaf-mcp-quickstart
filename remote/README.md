@@ -28,4 +28,6 @@ python -m unittest discover -s remote_tests -p 'test_*.py' -v
 
 Tests use generated signing/encryption keys, fake identities and a real isolated stdio fixture; no real user data. The Docker recipe is a separate staging image and is not published to a stable tag. Before any public routing, test the actual provider login, two real consenting accounts, expiry/revocation, resource and issuer migration, restart, and backup/rollback. Do not change the existing production URL or issuer until acceptance.
 
-The packaged-runtime smoke test (`remote_tests/container_smoke.py`) discovers the actual pinned upstream tools over HTTP with synthetic credentials and no network, then verifies revocation. It does not authenticate to Overleaf or exercise real provider operations.
+The packaged-runtime smoke test (`remote_tests/container_smoke.py`) discovers the actual pinned upstream tools over HTTP against a synthetic HTTPS loopback fixture in a network-isolated container, using only generated credentials, then verifies revocation. It does not authenticate to Overleaf or exercise real provider operations.
+ 
+An optional operator-controlled `OVERLEAF_CA_FILE` adds a trusted private CA to Node's trust store; TLS verification is never disabled. The fixture demonstrates two separate project lists and revocation without contacting a real Overleaf server.

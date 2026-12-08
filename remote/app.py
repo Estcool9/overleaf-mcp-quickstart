@@ -53,6 +53,7 @@ class Settings:
     launcher: tuple[str, ...] = ("/usr/local/bin/overleaf-mcp-entrypoint.sh",)
     timeout: int = 120
     concurrency: int = 8
+    overleaf_ca_file: Path | None = None
 
     def __post_init__(self):
         https_url(self.resource)
@@ -64,6 +65,8 @@ class Settings:
             raise ValueError("Invalid operation bounds")
         if not self.launcher or not Path(self.launcher[0]).is_absolute():
             raise ValueError("Launcher must be an absolute operator-controlled command")
+        if self.overleaf_ca_file is not None and (not self.overleaf_ca_file.is_absolute() or not self.overleaf_ca_file.is_file()):
+            raise ValueError("Expected an operator-controlled CA file")
 
     @classmethod
     def from_env(cls):
@@ -71,7 +74,8 @@ class Settings:
                    os.environ["OVERLEAF_BASE_URL"],
                    Path(os.environ["MCP_AUTH_PUBLIC_KEY_FILE"]),
                    Path(os.environ["OVERLEAF_BINDING_KEY_FILE"]),
-                   Path(os.environ["OVERLEAF_BINDING_DIR"]))
+                   Path(os.environ["OVERLEAF_BINDING_DIR"]),
+                   overleaf_ca_file=Path(os.environ["OVERLEAF_CA_FILE"]) if os.environ.get("OVERLEAF_CA_FILE") else None)
 
 
 def private_read(path: Path, limit: int) -> bytes:
@@ -191,7 +195,8 @@ class StdioBackend:
                         env={"PATH": "/usr/local/bin:/usr/bin:/bin",
                              "OVERLEAF_BASE_URL": s.overleaf,
                              "OVERLEAF_COOKIE_HEADER": session,
-                             "OVERLEAF_ALLOWED_EFFECTS": "overleaf-read,overleaf-write,compile"},
+                             "OVERLEAF_ALLOWED_EFFECTS": "overleaf-read,overleaf-write,compile",
+                             **({"NODE_EXTRA_CA_CERTS": str(s.overleaf_ca_file)} if s.overleaf_ca_file else {})},
                     )
                     # Never relay child diagnostics (they may contain credentials).
                     with open(os.devnull, "w") as err:
