@@ -133,6 +133,7 @@ tests/        Cookie conversion and concurrent-runtime isolation tests
 node --test tests/*.test.mjs
 sh -n server/entrypoint.sh bridge/overleaf-web-mcp-user.sh
 python -m py_compile bridge/bridge.py
+python -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for change and release guidance.
@@ -154,3 +155,5 @@ Ce projet est développé et maintenu par **[Esteban Bueno](https://est1.dev/)**
 - [Estcool9 public project index](https://github.com/Estcool9/estcool9-projects) groups the public repositories and integrations.
 
 The infrastructure skill does not replace this Overleaf-specific gateway. It complements it with operational safety procedures. The MCPHub shadow-identity variant is maintained separately and should be treated as an adapter-specific deployment, not as the default configuration in this repository.
+
+For community distribution and optional integration recipes, see [MCPHub Integrations](https://github.com/Estcool9/mcphub-integrations). For handover and tests, read [AGENTS.md](AGENTS.md). Explicit HTTPS public origins are required by the reference bridge; see [migration notes](bridge/README.md).

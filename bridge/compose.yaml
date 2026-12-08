@@ -1,25 +1,21 @@
 services:
   overleaf-mcp-auth-bridge:
     build: .
-    image: est1/overleaf-mcp-auth-bridge:1.0.0
-    container_name: overleaf-mcp-auth-bridge
+    image: overleaf-mcp-auth-bridge:local
     restart: unless-stopped
     environment:
-      HUB_URL: http://mcphub:3000
-      PUBLIC_HUB_ORIGIN: https://mcp.app.est1.dev
-      OVERLEAF_BASE_URL: https://overleaf.est1.dev
-      STATE_TTL_SECONDS: "600"
+      HUB_URL: "${HUB_URL:-http://mcphub:3000}"
+      PUBLIC_HUB_ORIGIN: "${PUBLIC_HUB_ORIGIN:?Set public HTTPS hub origin}"
+      OVERLEAF_BASE_URL: "${OVERLEAF_BASE_URL:?Set supported HTTPS Overleaf origin}"
+      STATE_TTL_SECONDS: "${STATE_TTL_SECONDS:-600}"
     ports:
-      - "192.168.10.52:8012:8012"
-    networks:
-      - mcphub-livesync
+      - "127.0.0.1:${BRIDGE_PORT:-8012}:8012"
+    networks: [hub-private]
     read_only: true
     tmpfs:
       - /tmp:size=16m,noexec,nosuid,nodev
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     pids_limit: 64
     mem_limit: 128m
     healthcheck:
@@ -27,8 +23,7 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 5s
-
 networks:
-  mcphub-livesync:
+  hub-private:
     external: true
+    name: "${MCPHUB_NETWORK:-mcphub-private}"

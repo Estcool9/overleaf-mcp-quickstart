@@ -1,0 +1,21 @@
+name: Adapter CI
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --test tests/*.test.mjs
+      - run: python3 -m unittest discover -s tests -p 'test_*.py' -v
+      - run: python3 -m py_compile bridge/bridge.py
+      - run: sh -n server/entrypoint.sh bridge/overleaf-web-mcp-user.sh
+      - name: Validate generic bridge compose
+        working-directory: bridge
+        env:
+          PUBLIC_HUB_ORIGIN: https://hub.example.org
+          OVERLEAF_BASE_URL: https://overleaf.example.org
+        run: docker compose config --quiet

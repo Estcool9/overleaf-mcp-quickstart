@@ -24,12 +24,12 @@ The Overleaf reverse proxy must route `/mcp-auth/callback` on the configured Ove
 
 ## Deploying the reference adapter
 
-1. Build and run the bridge container using `compose.yaml` and a private Docker network shared with MCPHub.
+1. Copy `.env.example` to `.env`, set your own HTTPS origins, and select an existing private Docker network shared with MCPHub. Run `docker compose config --quiet` and `docker compose up -d --build`. The bridge port binds to loopback; a containerized proxy can use the private network instead. Preserve the configured Host header.
 2. Configure the reverse proxy routes described above.
 3. Install `server/entrypoint.sh` into the MCPHub container data directory as `/app/data/overleaf-mcp-entrypoint.sh`.
 4. Install `overleaf-cookie-header-to-jar.mjs` as `/app/data/overleaf-cookie-header-to-jar.mjs`.
 5. Install `overleaf-web-mcp-user.sh` as `/app/data/overleaf-web-mcp-user.sh` and make it executable with mode `0700`.
-6. Configure MCPHub's `overleaf` stdio server to launch that wrapper and inject the user's personal `OVERLEAF_COOKIE_HEADER` binding.
+6. Configure MCPHub's `overleaf` stdio server to launch that wrapper, explicitly set `OVERLEAF_BASE_URL` to the same supported origin, and inject the user's personal binding.
 
 The bridge's credential-binding API is MCPHub-specific. For another host, build an adapter that follows [the host integration contract](../docs/MCP-HOST-INTEGRATION.md); do not reuse MCPHub API calls.
 
@@ -40,3 +40,7 @@ The bridge's credential-binding API is MCPHub-specific. For another host, build 
 - Do not commit MCPHub configuration, credential databases, encryption keys, or backups.
 - Treat the Docker host and MCPHub administrator as trusted operators.
 - The bridge stores pending state in process memory; if it restarts during a login, the user must restart the linking flow.
+
+## Upgrade and verification
+
+Explicit HTTPS public origins are required. The exact configured Host (including any non-default port) is checked. Credential-bearing upstream requests reject redirects. Browser-cookie starts require matching Origin. The callback rechecks the initiating Hub principal. Review proxy Host preservation and configure the wrapper origin before upgrading. Keep the previous image and test on a separate deployment with synthetic identities, then two test accounts. The reference bridge cannot install a callback on an Overleaf instance you do not control. Live acceptance is required.
