@@ -6,7 +6,7 @@ This is a new independent Streamable HTTP resource server using the official Pyt
 
 ## Operator contract
 
-- `MCP_RESOURCE_URL`: exact external HTTPS URL (staging path /mcp).
+- `MCP_RESOURCE_URL`: exact external HTTPS URL (exact path /mcp or /mcp/overleaf).
 - `MCP_AUTH_ISSUER`: exact trusted OAuth issuer.
 - `MCP_AUTH_PUBLIC_KEY_FILE`: pinned RSA public verification key; rotate by controlled restart.
 - `OVERLEAF_BASE_URL`: trusted configured HTTPS Overleaf origin.
@@ -27,3 +27,5 @@ python -m unittest discover -s remote_tests -p 'test_*.py' -v
 ```
 
 Tests use generated signing/encryption keys, fake identities and a real isolated stdio fixture; no real user data. The Docker recipe is a separate staging image and is not published to a stable tag. Before any public routing, test the actual provider login, two real consenting accounts, expiry/revocation, resource and issuer migration, restart, and backup/rollback. Do not change the existing production URL or issuer until acceptance.
+
+The packaged-runtime smoke test (`remote_tests/container_smoke.py`) discovers the actual pinned upstream tools over HTTP with synthetic credentials and no network, then verifies revocation. It does not authenticate to Overleaf or exercise real provider operations.

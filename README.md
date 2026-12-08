@@ -15,6 +15,10 @@
 - **MCPHub reference adapter** with a browser-based account-linking bridge and per-user encrypted credential bindings.
 - **Security and verification documentation** that distinguishes automated checks from tests requiring real Overleaf accounts.
 
+## Independent remote service (staging)
+
+The [remote module](remote/README.md) implements an OAuth-protected MCP HTTP resource server with the existing isolated launcher. It requires a trusted external authorization server and a provider-side consent/binding adapter. It does not yet replace the current Hub bridge for real browser login. See its tests and deployment limitations.
+
 ## Choose a deployment model
 
 | Scenario | Recommended path | Multi-user model |

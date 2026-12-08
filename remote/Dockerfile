@@ -3,7 +3,8 @@ FROM python:3.13-slim-bookworm
 ARG OVERLEAF_WEB_MCP_VERSION=1.4.1
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
-RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 libstdc++6 ca-certificates && rm -rf /var/lib/apt/lists/* \
+    && ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && npm install --global --omit=dev "overleaf-web-mcp@${OVERLEAF_WEB_MCP_VERSION}" \
     && useradd --system --uid 10001 --create-home --home-dir /home/overleaf-mcp --shell /usr/sbin/nologin overleaf-mcp
 WORKDIR /opt/overleaf-remote

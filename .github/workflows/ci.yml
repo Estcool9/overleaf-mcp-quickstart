@@ -44,3 +44,18 @@ jobs:
             sleep 1
           done
           exit 1
+  remote:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test independent resource server
+        run: |
+          python3 -m venv /tmp/remote-venv
+          /tmp/remote-venv/bin/pip install -r remote/requirements.txt -r remote/requirements-test.txt
+          /tmp/remote-venv/bin/python -m unittest discover -s remote_tests -p 'test_*.py' -v
+      - name: Build and verify packaged upstream runtime
+        run: |
+          docker build -f remote/Dockerfile -t overleaf-remote:test .
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,nosuid,size=64m --mount type=bind,src="$PWD/remote_tests/container_smoke.py",dst=/opt/overleaf-remote/smoke.py,readonly --entrypoint python overleaf-remote:test -m smoke

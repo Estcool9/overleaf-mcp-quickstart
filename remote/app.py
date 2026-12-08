@@ -58,8 +58,8 @@ class Settings:
         https_url(self.resource)
         https_url(self.issuer)
         https_url(self.overleaf, origin_only=True)
-        if urlsplit(self.resource).path != "/mcp":
-            raise ValueError("The standalone service is staged at /mcp")
+        if urlsplit(self.resource).path not in ("/mcp", "/mcp/overleaf"):
+            raise ValueError("Expected the configured /mcp or /mcp/overleaf resource path")
         if not (1 <= self.concurrency <= 32 and 5 <= self.timeout <= 300):
             raise ValueError("Invalid operation bounds")
         if not self.launcher or not Path(self.launcher[0]).is_absolute():
@@ -235,7 +235,7 @@ def create_app(settings: Settings, backend_factory=StdioBackend):
     server = Server("Overleaf Remote", version="0.1.0", on_list_tools=list_tools, on_call_tool=call_tool)
     origin = urlsplit(settings.resource)
     return server.streamable_http_app(
-        streamable_http_path="/mcp", json_response=True, stateless_http=True,
+        streamable_http_path=origin.path, json_response=True, stateless_http=True,
         max_request_body_size=1024 * 1024,
         auth=AuthSettings(issuer_url=settings.issuer, resource_server_url=settings.resource,
                           required_scopes=[SCOPE], validate_token_resource=True),

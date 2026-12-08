@@ -5,6 +5,7 @@ import sys
 import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import jwt
@@ -16,7 +17,7 @@ from starlette.testclient import TestClient
 from remote.app import Settings, SCOPE, binding_name, create_app
 
 ROOT = Path(__file__).resolve().parents[1]
-RESOURCE = "https://mcp.example.org/mcp"
+RESOURCE = "https://mcp.example.org/mcp/overleaf"
 ISSUER = "https://auth.example.org/"
 OVERLEAF = "https://overleaf.example.org"
 
@@ -71,7 +72,7 @@ class RemoteTests(unittest.TestCase):
                    "MCP-Protocol-Version": "2025-11-25"}
         if token:
             headers["Authorization"] = "Bearer " + token
-        return self.client.post("/mcp", headers=headers,
+        return self.client.post("/mcp/overleaf", headers=headers,
                                 json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
 
     def initialize(self, token=None):
@@ -82,7 +83,7 @@ class RemoteTests(unittest.TestCase):
         response = self.initialize()
         self.assertEqual(response.status_code, 401)
         self.assertIn("resource_metadata", response.headers["WWW-Authenticate"])
-        doc = self.client.get("/.well-known/oauth-protected-resource/mcp").json()
+        doc = self.client.get("/.well-known/oauth-protected-resource/mcp/overleaf").json()
         self.assertEqual(doc["resource"], RESOURCE)
         self.assertIn(ISSUER, doc["authorization_servers"])
 
@@ -98,6 +99,23 @@ class RemoteTests(unittest.TestCase):
             self.assertEqual(result.status_code, 200, result.text)
             self.assertEqual(result.json()["result"]["content"][0]["text"], subject)
 
+    def test_parallel_subjects(self):
+        def invoke(subject):
+            response = self.rpc("tools/call", {"name": "fixture_identity", "arguments": {}}, self.token(subject))
+            self.assertEqual(response.status_code, 200, response.text)
+            return response.json()["result"]["content"][0]["text"]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(list(pool.map(invoke, ["alpha", "beta"])), ["alpha", "beta"])
+
+    def test_wrong_signature(self):
+        now = int(time.time())
+        wrong_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        bad = jwt.encode({"iss": ISSUER, "aud": RESOURCE, "sub": "alpha",
+                          "client_id": "fixture-client", "scope": SCOPE,
+                          "iat": now, "exp": now + 300, "jti": "synthetic-id"},
+                         wrong_key, algorithm="RS256", headers={"typ": "at+jwt"})
+        self.assertEqual(self.initialize(bad).status_code, 401)
+
     def test_invalid_claims_and_missing_grant(self):
         bad = [self.token("unknown"), self.token(client_id="another-client"),
                self.token(aud="https://other.example.org/mcp"),
@@ -108,7 +126,6 @@ class RemoteTests(unittest.TestCase):
             self.assertEqual(self.initialize(token).status_code, 401)
 
     def test_revoke_and_binding_mismatch(self):
-        self.bind("alpha", subject_override="unused")
         path = self.bindings / binding_name(ISSUER, "alpha", "fixture-client")
         path.unlink()
         self.assertEqual(self.initialize(self.token()).status_code, 401)
