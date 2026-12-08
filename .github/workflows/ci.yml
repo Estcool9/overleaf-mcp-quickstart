@@ -19,3 +19,28 @@ jobs:
           PUBLIC_HUB_ORIGIN: https://hub.example.org
           OVERLEAF_BASE_URL: https://overleaf.example.org
         run: docker compose config --quiet
+  image-smoke:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build standalone and bridge images
+        run: |
+          docker build -f server/Dockerfile -t overleaf-runtime:test .
+          docker build -t overleaf-bridge:test bridge
+      - name: Verify containerized runtime without real credentials
+        run: |
+          set -Eeuo pipefail
+          docker run --rm --network none --entrypoint sh overleaf-runtime:test -c 'test "$(id -u)" = 10001 && test -r "$OVERLEAF_MCP_CLI" && test -r "$OVERLEAF_COOKIE_HELPER" && test -x /usr/local/bin/overleaf-mcp-entrypoint.sh'
+          trap 'docker rm -f overleaf-smoke >/dev/null 2>&1 || true' EXIT
+          docker run --detach --name overleaf-smoke --network none --read-only --tmpfs /tmp:size=16m -e PUBLIC_HUB_ORIGIN=https://hub.example.org -e OVERLEAF_BASE_URL=https://overleaf.example.org overleaf-bridge:test
+          for i in $(seq 1 10); do
+            if docker exec overleaf-smoke python -c "import json,urllib.request; assert json.load(urllib.request.urlopen('http://127.0.0.1:8012/healthz',timeout=2))['ok']"; then
+              echo 'Both images built; isolated bridge health and standalone runtime file checks passed.' >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1
