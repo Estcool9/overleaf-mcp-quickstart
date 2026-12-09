@@ -33,6 +33,10 @@ The Overleaf reverse proxy must route `/mcp-auth/callback` on the configured Ove
 
 The bridge's credential-binding API is MCPHub-specific. For another host, build an adapter that follows [the host integration contract](../docs/MCP-HOST-INTEGRATION.md); do not reuse MCPHub API calls.
 
+## Automatic account linking (opt-in)
+
+See [the coordinated host contract and release gates](AUTOMATIC-LINKING.md). The automatic portal is disabled by default; the manual portal continues to work without a provisioning key. Do not enable automatic linking with an older MCPHub image.
+
 ## Operational safety
 
 - Do not publish the bridge port directly to the Internet.
