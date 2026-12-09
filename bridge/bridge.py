@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import json
 import html
+import hmac
+import re
 import os
 import secrets
 import threading
@@ -17,15 +19,28 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, parse_qs, urlparse
-from urllib.request import Request, urlopen
+from urllib.request import Request, build_opener, HTTPRedirectHandler
+from auto_link import provision_or_login, validate_return_to
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+OPENER = build_opener(NoRedirect())
 
 HUB = os.environ.get("HUB_URL", "http://mcphub:3000").rstrip("/")
 OVERLEAF = os.environ.get("OVERLEAF_BASE_URL", "https://overleaf.est1.dev").rstrip("/")
-PUBLIC_HUB_ORIGIN = os.environ.get("PUBLIC_HUB_ORIGIN", "https://mcp.app.est1.dev")
+PUBLIC_HUB_ORIGIN = os.environ.get("PUBLIC_HUB_ORIGIN", "https://mcp.app.est1.dev").rstrip("/")
+AUTO_ENABLED = os.environ.get("OVERLEAF_AUTO_PROVISION_ENABLED", "") == "1"
+PROVISION_KEY_FILE = os.environ.get("OVERLEAF_PROVISION_KEY_FILE", "/run/secrets/overleaf-provision.key")
 STATE_TTL = int(os.environ.get("STATE_TTL_SECONDS", "600"))
 MAX_COOKIE_BYTES = 8192
 PENDING: dict[str, dict] = {}
 LOCK = threading.Lock()
+
+AUTO_PAGE = r"""<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connexion Overleaf</title><body style="font:16px system-ui;max-width:620px;margin:12vh auto;padding:24px"><h1>Connexion à Overleaf</h1><p>Connecte ton propre compte Overleaf. Aucun mot de passe Overleaf ne transite par le bridge.</p><p id="status" role="status">Préparation de la connexion…</p><script>(async()=>{const el=document.getElementById('status');try{const returnTo=new URLSearchParams(location.search).get('returnTo')||'';const response=await fetch('/overleaf-connect/start',{method:'POST',headers:{'content-type':'application/json'},credentials:'same-origin',body:JSON.stringify({mode:'automatic',returnTo})});const data=await response.json();if(!response.ok||!data.authorizationUrl)throw Error(data.message||'Connexion impossible');location.assign(data.authorizationUrl)}catch(e){el.textContent=e.message||'Connexion impossible'}})();</script></body></html>"""
 
 PAGE = r"""<!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -120,18 +135,20 @@ def send_json(handler: BaseHTTPRequestHandler, code: int, value: dict) -> None:
     handler.wfile.write(body)
 
 
-def hub_request(path: str, *, token: str = "", cookie: str = "", method: str = "GET", payload: dict | None = None):
+def hub_request(path: str, *, token: str = "", cookie: str = "", method: str = "GET", payload: dict | None = None, assertion: str = ""):
     headers = {"Accept": "application/json"}
     if token:
         headers["x-auth-token"] = token
     if cookie:
         headers["Cookie"] = cookie
+    if assertion:
+        headers["X-Overleaf-Assertion"] = assertion
     data = json.dumps(payload).encode() if payload is not None else None
     if data is not None:
         headers["Content-Type"] = "application/json"
     req = Request(HUB + path, data=data, headers=headers, method=method)
     try:
-        with urlopen(req, timeout=15) as response:
+        with OPENER.open(req, timeout=15) as response:
             raw = response.read(1024 * 1024)
             try:
                 return response.status, json.loads(raw.decode("utf-8"))
@@ -174,7 +191,7 @@ def verify_overleaf_cookie(cookie: str) -> bool:
         },
     )
     try:
-        with urlopen(req, timeout=20) as response:
+        with OPENER.open(req, timeout=20) as response:
             if response.status != 200:
                 return False
             page = response.read(2_000_000).decode("utf-8", "ignore")
@@ -190,6 +207,30 @@ def valid_cookie_header(value: str) -> bool:
     return bool(parts) and all("=" in x and x.split("=", 1)[0].strip() for x in parts)
 
 
+def verify_overleaf_identity(cookie: str) -> str:
+    """Validate both the authenticated page and immutable upstream identity."""
+    if not valid_cookie_header(cookie) or not verify_overleaf_cookie(cookie):
+        return ""
+    req = Request(OVERLEAF + "/user/personal_info", headers={
+        "Cookie": cookie, "Accept": "application/json",
+        "User-Agent": "Overleaf-MCP-Bridge/1.1",
+    })
+    try:
+        with OPENER.open(req, timeout=15) as response:
+            if response.status != 200:
+                return ""
+            info = json.loads(response.read(256_000))
+        account_id = info.get("id") if isinstance(info, dict) else None
+        return account_id.lower() if isinstance(account_id, str) and re.fullmatch(r"[a-fA-F0-9]{24}", account_id) else ""
+    except Exception:
+        return ""
+
+
+def strip_flow_cookies(cookie: str) -> str:
+    return "; ".join(part.strip() for part in cookie.split(";")
+                     if part.strip() and not part.strip().startswith("__Secure-mcp-ol-"))
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "OverleafMCPBridge/1.0"
 
@@ -201,8 +242,11 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         if parsed.path in ("/healthz", "/overleaf-connect/healthz"):
             return send_json(self, 200, {"ok": True, "service": "overleaf-mcp-bridge"})
-        if parsed.path in ("/", "/overleaf-connect", "/overleaf-connect/"):
-            body = PAGE.encode()
+        if parsed.path in ("/", "/overleaf-connect", "/overleaf-connect/", "/overleaf-connect/auto"):
+            automatic = parsed.path.endswith("/auto")
+            if automatic and not AUTO_ENABLED:
+                return self.finish_page(503, "Connexion automatique indisponible", "Utilise la liaison manuelle ou contacte un administrateur.")
+            body = (AUTO_PAGE if automatic else PAGE).encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -214,17 +258,22 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
         if parsed.path == "/mcp-auth/callback":
-            if self.headers.get("Host", "").split(":", 1)[0].lower() != "overleaf.est1.dev":
+            if self.headers.get("Host", "").lower() != urlparse(OVERLEAF).netloc.lower():
                 return self.finish_page(400, "Hôte invalide", "Relance la connexion depuis le portail MCPHub.")
-            return self.callback(parse_qs(parsed.query).get("state", [""])[0])
+            params = parse_qs(parsed.query)
+            if set(params) == {"begin"} and len(params["begin"]) == 1:
+                return self.begin_automatic(params["begin"][0])
+            if set(params) != {"state"} or len(params["state"]) != 1:
+                return self.finish_page(400, "Lien invalide", "Relance la connexion.")
+            return self.callback(params["state"][0])
         self.send_error(404)
 
     def do_POST(self):
         parsed = urlparse(self.path)
         if parsed.path != "/overleaf-connect/start":
             return send_json(self, 404, {"success": False})
-        host = self.headers.get("Host", "").split(":", 1)[0].lower()
-        if host != "mcp.app.est1.dev":
+        host = self.headers.get("Host", "").lower()
+        if host != urlparse(PUBLIC_HUB_ORIGIN).netloc.lower():
             return send_json(self, 403, {"success": False, "message": "Hôte non autorisé."})
         origin = self.headers.get("Origin", "")
         if origin and origin.rstrip("/") != PUBLIC_HUB_ORIGIN:
@@ -233,16 +282,30 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        if length > 4096:
+        if length < 0 or length > 16384:
             return send_json(self, 413, {"success": False, "message": "Requête trop volumineuse."})
-        if length:
-            self.rfile.read(length)
+        try:
+            payload = json.loads(self.rfile.read(length)) if length else {}
+            if not isinstance(payload, dict) or payload.get("mode", "manual") not in ("manual", "automatic"):
+                raise ValueError("Invalid mode")
+        except (ValueError, UnicodeError):
+            return send_json(self, 400, {"success": False, "message": "Requête invalide."})
+        automatic = payload.get("mode") == "automatic"
+        return_to = ""
+        if automatic:
+            if not AUTO_ENABLED or origin != PUBLIC_HUB_ORIGIN:
+                return send_json(self, 403, {"success": False, "message": "Connexion automatique indisponible."})
+            if payload.get("returnTo"):
+                return_to = validate_return_to(payload["returnTo"], PUBLIC_HUB_ORIGIN)
+                if not return_to:
+                    return send_json(self, 400, {"success": False, "message": "URL OAuth refusée."})
         token = self.headers.get("X-Auth-Token", "")
         cookie = self.headers.get("Cookie", "")
         if len(token) > 8192 or len(cookie) > 8192:
             return send_json(self, 400, {"success": False, "message": "Session MCPHub invalide."})
-        username = validate_hub_identity(token, cookie)
-        if not username:
+        # Automatic linking is independent of any dashboard login in the browser.
+        username = "" if automatic else validate_hub_identity(token, cookie)
+        if not automatic and not username:
             return send_json(self, 401, {"success": False, "message": "Connecte-toi à MCPHub avant de lier Overleaf."})
         state = secrets.token_urlsafe(32)
         with LOCK:
@@ -251,21 +314,69 @@ class Handler(BaseHTTPRequestHandler):
                 PENDING.pop(key, None)
             if len(PENDING) >= 2000:
                 return send_json(self, 429, {"success": False, "message": "Trop de connexions en attente. Réessaie dans quelques minutes."})
-            PENDING[state] = {"username": username, "token": token, "hub_cookie": cookie, "expires": now + STATE_TTL}
+            PENDING[state] = {"username": username, "token": "" if automatic else token,
+                              "hub_cookie": "" if automatic else cookie, "expires": now + STATE_TTL,
+                              "automatic": automatic, "return_to": return_to,
+                              "nonce": secrets.token_urlsafe(32) if automatic else "", "begun": False}
         callback = "/mcp-auth/callback?state=" + state
-        authorization_url = OVERLEAF + "/login?redir=" + quote(callback, safe="")
+        authorization_url = (OVERLEAF + "/mcp-auth/callback?begin=" + state if automatic else
+                             OVERLEAF + "/login?redir=" + quote(callback, safe=""))
         return send_json(self, 200, {"success": True, "authorizationUrl": authorization_url, "expiresIn": STATE_TTL})
+
+    def begin_automatic(self, state: str):
+        if not AUTO_ENABLED or not re.fullmatch(r"[A-Za-z0-9_-]{43}", state):
+            return self.finish_page(400, "Lien invalide", "Relance la connexion.")
+        with LOCK:
+            flow = PENDING.get(state)
+            if (not flow or not flow["automatic"] or flow["begun"] or
+                    flow["expires"] < time.time()):
+                return self.finish_page(410, "Lien expiré", "Relance la connexion.")
+            flow["begun"] = True
+            nonce = flow["nonce"]
+        callback = "/mcp-auth/callback?state=" + state
+        self.send_response(303)
+        self.send_header("Location", OVERLEAF + "/login?redir=" + quote(callback, safe=""))
+        self.send_header("Set-Cookie", "__Secure-mcp-ol-" + state[:16] + "=" + nonce +
+                         "; Path=/mcp-auth/callback; HttpOnly; Secure; SameSite=Lax; Max-Age=" + str(STATE_TTL))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def callback(self, state: str):
         if not state or len(state) > 128:
             return self.finish_page(400, "Lien de connexion invalide", "Recommence depuis MCPHub.")
-        with LOCK:
-            flow = PENDING.pop(state, None)
-        if not flow or flow["expires"] < time.time():
-            return self.finish_page(410, "Lien expiré", "Recommence la connexion depuis MCPHub.")
         cookie = self.headers.get("Cookie", "")
-        if not valid_cookie_header(cookie) or not verify_overleaf_cookie(cookie):
-            return self.finish_page(401, "Connexion Overleaf non vérifiée", "Retourne à MCPHub et relance la connexion. Aucun cookie n'a été enregistré.")
+        with LOCK:
+            flow = PENDING.get(state)
+            if not flow or flow["expires"] < time.time():
+                PENDING.pop(state, None)
+                return self.finish_page(410, "Lien expiré", "Recommence la connexion depuis MCPHub.")
+            if flow["automatic"]:
+                key = "__Secure-mcp-ol-" + state[:16]
+                matches = [p.split("=", 1)[1] for p in cookie.split(";")
+                           if p.strip().startswith(key + "=")]
+                if (not AUTO_ENABLED or not flow["begun"] or len(matches) != 1 or
+                        not hmac.compare_digest(matches[0], flow["nonce"])):
+                    return self.finish_page(403, "Navigateur non vérifié", "Relance la connexion dans le même navigateur.")
+            PENDING.pop(state, None)
+        cookie = strip_flow_cookies(cookie)
+        if flow["automatic"]:
+            identity = verify_overleaf_identity(cookie)
+            if not identity:
+                return self.finish_page(401, "Connexion Overleaf non vérifiée", "Aucun cookie n'a été enregistré.")
+            try:
+                with open(PROVISION_KEY_FILE, "rb") as f:
+                    assertion_key = f.read(33)
+                username, token = provision_or_login(identity, hub_request, validate_hub_identity,
+                    os.environ.get("OVERLEAF_PROVISIONING_SECRET", ""), assertion_key)
+            except Exception:
+                return self.finish_page(502, "Création de l’accès impossible", "Le compte technique sécurisé n’a pas pu être préparé. Aucun cookie n’a été enregistré.")
+            flow["username"], flow["token"], flow["hub_cookie"] = username, token, ""
+        else:
+            if (not valid_cookie_header(cookie) or not verify_overleaf_cookie(cookie) or
+                    validate_hub_identity(flow["token"], flow["hub_cookie"]) != flow["username"]):
+                return self.finish_page(401, "Connexion non vérifiée", "Aucun cookie n’a été enregistré.")
         values = {"values": {"env.OVERLEAF_COOKIE_HEADER": cookie}}
         status, result = hub_request(
             "/api/credentials/overleaf",
@@ -276,7 +387,31 @@ class Handler(BaseHTTPRequestHandler):
         )
         if status not in (200, 201) or result.get("success") is not True:
             return self.finish_page(502, "Association impossible", "La session Overleaf est valide, mais MCPHub n'a pas pu l'enregistrer. Reconnecte-toi à MCPHub et recommence.")
-        return self.finish_page(200, "Overleaf connecté", "Le compte Overleaf est lié au compte MCPHub « " + flow["username"] + " ». Tu peux fermer cet onglet et reprendre dans ChatGPT ou Claude.")
+        if flow["return_to"]:
+            return self.continue_oauth(flow["return_to"], flow["token"])
+        return self.finish_page(200, "Overleaf connecté", "Ton compte est associé. Tu peux reprendre dans ton application MCP.")
+
+    def continue_oauth(self, return_to: str, token: str):
+        if not validate_return_to(return_to, PUBLIC_HUB_ORIGIN):
+            return self.finish_page(400, "URL OAuth refusée", "Recommence la connexion.")
+        # Never put a dashboard credential into a Location header or a URL.
+        action = html.escape(PUBLIC_HUB_ORIGIN + "/oauth/overleaf/continue", quote=True)
+        nonce = secrets.token_urlsafe(24)
+        body = ("<!doctype html><html lang='fr'><meta charset='utf-8'><title>Continuer</title>"
+                "<form method='post' action='" + action + "'>"
+                "<input type='hidden' name='returnTo' value='" + html.escape(return_to, quote=True) + "'>"
+                "<input type='hidden' name='token' value='" + html.escape(token, quote=True) + "'>"
+                "<button type='submit'>Continuer vers l’autorisation MCP</button></form>"
+                "<script nonce='" + nonce + "'>document.forms[0].submit()</script></html>").encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; form-action " + PUBLIC_HUB_ORIGIN + "; script-src 'nonce-" + nonce + "'")
+        self.end_headers()
+        self.wfile.write(body)
 
     def finish_page(self, code: int, title: str, message: str):
         safe_title = html.escape(title, quote=True)
