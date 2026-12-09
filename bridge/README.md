@@ -24,7 +24,7 @@ The Overleaf reverse proxy must route `/mcp-auth/callback` on the configured Ove
 
 ## Deploying the reference adapter
 
-1. Build and run the bridge container using `compose.yaml` and a private Docker network shared with MCPHub.
+1. Copy `.env.example` to `.env`, set your own origins and trusted backend network, and protect the file. Build and run the bridge container using `compose.yaml`; see the quickstart for automatic mode.
 2. Configure the reverse proxy routes described above.
 3. Install `server/entrypoint.sh` into the MCPHub container data directory as `/app/data/overleaf-mcp-entrypoint.sh`.
 4. Install `overleaf-cookie-header-to-jar.mjs` as `/app/data/overleaf-cookie-header-to-jar.mjs`.
@@ -35,7 +35,7 @@ The bridge's credential-binding API is MCPHub-specific. For another host, build 
 
 ## Automatic account linking (opt-in)
 
-See [the coordinated host contract and release gates](AUTOMATIC-LINKING.md). The automatic portal is disabled by default; the manual portal continues to work without a provisioning key. Do not enable automatic linking with an older MCPHub image.
+See [the self-hosted multi-user quickstart](../docs/QUICKSTART-MCPHUB.md) and [the automatic linking contract](AUTOMATIC-LINKING.md). The base Compose file is manual by default; the automatic overlay requires the matching community MCPHub build and a dedicated private provisioning network. Start with `.env.example` and protect the populated `.env` file. No public registration is needed.
 
 ## Operational safety
 

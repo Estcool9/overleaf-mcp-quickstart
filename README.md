@@ -4,7 +4,13 @@
 
 > This repository is an integration and deployment project. The underlying Overleaf tools are provided by the upstream, unofficial [`overleaf-web-mcp`](https://github.com/mhmdaskari/overleaf-web-mcp) project. This repository does not implement Overleaf's private APIs.
 
-[![CI](https://github.com/Estcool9/overleaf-mcp-quickstart/actions/workflows/ci.yml/badge.svg)](https://github.com/Estcool9/overleaf-mcp-quickstart/actions/workflows/ci.yml)
+## Start here: one URL for ChatGPT and Claude
+
+**[Self-hosted multi-user installation guide](docs/QUICKSTART-MCPHUB.md)** · [Security](SECURITY.md) · [Verification record](docs/VERIFICATION.md)
+
+Connect an MCP client to `https://mcp.example.org/mcp/overleaf` (replace the example hostname). Each user signs in on your Overleaf instance, reviews an OAuth consent screen, and receives a personal MCP connection. No public MCPHub signup or shared Overleaf account is needed. The automatic path requires the matching [community MCPHub fork](https://github.com/Estcool9/mcphub), not an unmodified official MCPHub image.
+
+**Status (2026-12-09):** deployed and reported working by the operator on a self-hosted instance, including the corrected OAuth consent flow. Treat this as a community-tested reference deployment; independently repeat the acceptance checks before adopting it.
 
 ## What it provides
 
@@ -21,7 +27,8 @@
 |---|---|---|
 | Personal workstation | Use upstream `overleaf-web-mcp` directly | One local user and one private session |
 | Another MCP host | Use `server/entrypoint.sh` or `server/Dockerfile` | The host must inject a user-scoped session and launch a separate process per authenticated user |
-| Shared MCPHub deployment | Use `bridge/` and the MCPHub adapter | One encrypted Overleaf credential binding and one stdio process per MCPHub username |
+| Shared MCPHub (manual account linking) | Use [the manual bridge](bridge/README.md) with a compatible MCPHub | One personal binding and process per MCPHub user |
+| Shared self-hosted Overleaf (automatic sign-in) | Follow the [MCPHub quickstart](docs/QUICKSTART-MCPHUB.md) using the matching community fork | One restricted identity, encrypted binding and runtime per Overleaf account |
 
 **Important:** the generic launcher is transport- and host-neutral, but credential storage and browser callback are host-specific. MCPHub is the only complete shared-account adapter included today. Other shared MCP hosts must implement the integration contract in [MCP host integration](docs/MCP-HOST-INTEGRATION.md). Do not assume that a normal shared MCP process is multi-tenant safe.
 
@@ -93,15 +100,11 @@ The Docker image does not include a desktop browser. It expects a session to be 
 
 ## MCPHub reference deployment
 
-The `bridge/` directory contains the reference MCPHub adapter:
+For automatic linking, the browser goes directly to your self-hosted Overleaf login; the callback verifies the signed-in identity, creates or reuses its restricted MCPHub identity, saves a personal encrypted binding, and returns to the client's OAuth consent flow. The gateway issues a resource-bound MCP token only after normal consent. Subsequent requests use that identity's isolated runtime.
 
-1. The user authenticates to MCPHub in the browser.
-2. The bridge validates the authenticated MCPHub principal and creates a short-lived, single-use state.
-3. The browser authenticates directly with the configured Overleaf instance (including SSO or 2FA).
-4. The callback validates the Overleaf session and stores the cookie using MCPHub's per-user encrypted credential-binding API.
-5. MCPHub injects the matching binding into that user's stdio process, which is launched with a private runtime workspace.
+Manual linking remains available for a compatible host where the operator has already created a separate MCPHub account for every user.
 
-See [bridge deployment](bridge/README.md) and [architecture](docs/ARCHITECTURE.md). The bridge is an adapter for MCPHub's API, not a universal authentication provider.
+Start with [the step-by-step installation guide](docs/QUICKSTART-MCPHUB.md), [bridge settings](bridge/README.md), and [architecture](docs/ARCHITECTURE.md). Automatic browser linking requires control of the Overleaf HTTPS callback route; it is not supported on an arbitrary third-party or public Overleaf.com domain. Personal local Overleaf.com use is a separate option described above.
 
 ## Capabilities inherited from upstream
 
@@ -123,19 +126,20 @@ Read [SECURITY.md](SECURITY.md) before exposing the service to other users.
 server/       Host-neutral stdio launcher and standalone Dockerfile
 bridge/       MCPHub reference auth/callback adapter and deployment template
 docs/         Architecture, host integration, multi-user model, verification
-tests/        Cookie conversion and concurrent-runtime isolation tests
-.github/      CI workflow
+bridge/tests/  Mocked automatic-linking and callback tests
+examples/      Example server configuration
 ```
 
 ## Development
 
 ```bash
-node --test tests/*.test.mjs
-sh -n server/entrypoint.sh bridge/overleaf-web-mcp-user.sh
-python -m py_compile bridge/bridge.py
+python3 -m unittest discover -s bridge/tests -v
+sh -n server/entrypoint.sh
+sh -n bridge/overleaf-web-mcp-user.sh
+python3 -m py_compile bridge/bridge.py bridge/auto_link.py
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for change and release guidance.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for change and release guidance. Published source and local operator tests are separate from CI or a stable image release.
 
 ## License
 
@@ -143,9 +147,9 @@ The integration code in this repository is licensed under the MIT License. The u
 
 ---
 
-## Auteur et portfolio
+## Author and portfolio
 
-Ce projet est développé et maintenu par **[Esteban Bueno](https://est1.dev/)**. Retrouvez son parcours et ses autres projets techniques sur [est1.dev](https://est1.dev/).
+Developed and maintained by **[Esteban Bueno](https://est1.dev/)**. See [the author's portfolio](https://est1.dev/) for related projects.
 
 
 ## Related projects
@@ -153,4 +157,4 @@ Ce projet est développé et maintenu par **[Esteban Bueno](https://est1.dev/)**
 - [Open WebUI Infrastructure Helper](https://github.com/Estcool9/openwebui-infrastructure-helper) is a companion skill for safely operating the infrastructure around MCP servers (Open Terminal, Linux, Docker, Proxmox, networking and OAuth troubleshooting). It is generic and contains no personal machine inventory.
 - [Estcool9 public project index](https://github.com/Estcool9/estcool9-projects) groups the public repositories and integrations.
 
-The infrastructure skill does not replace this Overleaf-specific gateway. It complements it with operational safety procedures. The MCPHub shadow-identity variant is maintained separately and should be treated as an adapter-specific deployment, not as the default configuration in this repository.
+The infrastructure skill does not replace this Overleaf-specific gateway. It complements it with operational safety procedures. The MCPHub automatic account-linking variant is an opt-in adapter-specific deployment, not the default configuration.

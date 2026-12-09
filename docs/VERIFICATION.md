@@ -1,45 +1,30 @@
 # Verification record
 
-Last inspected: 2026-11-28
+Last updated: 2026-12-09
 
-This record separates health checks and synthetic isolation tests from checks that require real Overleaf credentials.
+This record distinguishes local automated tests, live observations and operator-reported acceptance. It is not a security certification or a promise of compatibility with all installations.
 
-## Live reference deployment checks
+| Evidence | Result |
+| --- | --- |
+| Initial matching source builds | MCPHub backend compilation and both Docker builds succeeded |
+| Bridge mocked tests | 12 passed |
+| Initial MCPHub focused tests | 5 passed |
+| MCPHub non-regression suites | 151 passed |
+| Subsequent consent correction | Backend compilation and 37 targeted tests across five suites passed (including 5 new consent tests; some tests overlap earlier runs) |
+| Bridge non-root packaging | Imports and isolated automatic portal HTTP 200 succeeded |
+| Live deployment | Coordinated deployment and later consent update succeeded with retained backup and rollback containers |
+| Live existing account | Authenticated read-only project access succeeded |
+| Live first-time provisioning | Two distinct restricted identities and two personal encrypted Overleaf bindings observed; no bindings to other MCP servers for those identities |
+| Live anonymous start | Automatic start returned HTTP 200 and initiation redirected to the Overleaf login; no real user session created by this check |
+| Final user experience | The deploying operator reported the corrected connection worked successfully after the consent fix |
 
-| Check | Result | Interpretation |
-|---|---|---|
-| MCPHub container | Running, restart count 0 | Host process healthy at inspection time |
-| Auth bridge container | Running, Docker health `healthy` | Bridge health check passing |
-| Bridge health endpoint on its LAN bind | HTTP 200 | Bridge process responding |
-| Public account-linking portal | HTTP 200 | Portal route reaches the bridge |
-| Overleaf login page | HTTP 200 | Configured Overleaf origin reachable |
-| Public MCP route without authentication | HTTP 401 | Expected protected behavior; this is not an authenticated user test |
-| Wrapper shell syntax | Passed | Launcher parses successfully |
+Reference code: [hub consent commit](https://github.com/Estcool9/mcphub/commit/97303544f00140b673ccdccd3c8b61dfc823c473), [bridge packaging and handoff commit](https://github.com/Estcool9/overleaf-mcp-quickstart/commit/49b706fd4466501a2eb452aa92f63403ba9d9dc7). Counts are recorded without user identifiers, cookies, infrastructure addresses or project names.
 
-The bridge's credential-binding API and a real user's `auth_status` result were not re-tested during this inspection. No Overleaf password or real session cookie was used.
+## What remains deployment-specific
 
-## Automated repository tests
+- Repeat complete browser consent, MCP initialization and read-only project listing with two separately authorized users; compare private project access against the provider UI, not just stored binding counts.
+- Exercise other-resource denial, token and session expiry, revocation of one user, concurrent runtime isolation, rejected consent and rollback.
+- Test the new portable Compose examples and each actual reverse proxy in staging. Production success on one self-hosted installation is not an independent review of every route or proof of isolation against hostile local processes.
+- Re-run all gates after relevant upstream changes. No official upstream approval, registry listing of this adapter or stable binary release is implied.
 
-The CI suite checks:
-
-- cookie conversion for custom HTTPS and local HTTP origins;
-- cookie-jar file permissions (`0600`);
-- rejection of unsafe cookie headers and non-origin base URLs;
-- two concurrent synthetic identities receiving distinct home directories, XDG directories, and cookie jars;
-- removal of the raw cookie environment variable before the MCP child process starts;
-- cleanup of temporary runtime directories after process exit;
-- startup with an empty cookie jar before a user has linked a session.
-
-These tests prove the launcher's process-level isolation behavior. They do not prove isolation against a malicious process running under the same operating-system identity.
-
-## Real multi-user acceptance test still required
-
-A complete end-to-end multi-user test requires two separately authenticated MCPHub users and two Overleaf accounts (or two approved test users). Each person should link their own Overleaf account through the browser portal, then verify that:
-
-1. `auth_status` reports an authenticated session for each user;
-2. `list_projects` returns only projects visible to that user's Overleaf account;
-3. edits made in one test project do not appear in the other user's project list;
-4. revoking one user's binding does not affect the other user's session;
-5. both users can operate concurrently without sharing a runtime directory.
-
-No claim of a fully verified two-account Overleaf acceptance test should be made until this procedure has been completed with real, separately authorized accounts.
+See [installation](QUICKSTART-MCPHUB.md), [multi-user model](MULTI-USER.md), and [security policy](../SECURITY.md).

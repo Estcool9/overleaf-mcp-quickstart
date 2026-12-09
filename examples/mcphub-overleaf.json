@@ -1,0 +1,26 @@
+{
+  "mcpServers": {
+    "overleaf": {
+      "type": "stdio",
+      "command": "/bin/sh",
+      "args": [
+        "/app/data/overleaf-web-mcp-user.sh"
+      ],
+      "env": {
+        "OVERLEAF_BASE_URL": "https://overleaf.example.org",
+        "OVERLEAF_TOOLSETS": "account,projects,files,sections,compile,history",
+        "OVERLEAF_ALLOWED_EFFECTS": "overleaf-read"
+      },
+      "owner": "admin",
+      "visibility": "public",
+      "idleTimeoutMs": 300000,
+      "credentialTemplate": [
+        {
+          "target": "env",
+          "name": "OVERLEAF_COOKIE_HEADER",
+          "label": "Personal Overleaf session"
+        }
+      ]
+    }
+  }
+}

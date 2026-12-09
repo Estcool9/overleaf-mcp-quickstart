@@ -25,6 +25,10 @@ A shared deployment is only suitable for multiple users when all of the followin
 
 The launcher provides process-level file isolation, not a security boundary against a hostile process running under the same OS identity. Use separate containers or OS accounts for stronger tenant isolation.
 
+## Automatic browser linking
+
+Automatic linking is opt-in and requires the matching community MCPHub host, a controlled self-hosted Overleaf callback origin, a private provisioning network, an independent persistent assertion key and restricted non-administrator identities. Keep public signup closed. The internal provisioning route must not be forwarded publicly. Never substitute ambient dashboard credentials for an authenticated Overleaf identity or relax OAuth resource, redirect, PKCE or browser checks. Treat session cookies as sensitive bearer credentials and configure logs accordingly. See [the installation guide](docs/QUICKSTART-MCPHUB.md).
+
 ## Reporting a vulnerability
 
 Do not open a public issue containing credentials, callback URLs with state values, private Overleaf content, or exploit details. Use GitHub's private vulnerability reporting for this repository when available, or contact the maintainer through the repository's private contact channel.

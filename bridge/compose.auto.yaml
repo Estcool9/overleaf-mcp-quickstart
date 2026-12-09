@@ -1,0 +1,23 @@
+# Optional automatic-linking overlay. Requires the matching community MCPHub fork.
+services:
+  overleaf-mcp-auth-bridge:
+    environment:
+      HUB_URL: http://${HUB_PRIVATE_IP:?Set the hub address on the private network}:3000
+      OVERLEAF_AUTO_PROVISION_ENABLED: "1"
+      OVERLEAF_PROVISIONING_SECRET: ${OVERLEAF_PROVISIONING_SECRET:?Set a private persistent derivation secret}
+      OVERLEAF_PROVISION_KEY_FILE: /run/secrets/overleaf-provision.key
+    volumes:
+      - type: bind
+        source: ${PROVISION_KEY_PATH:?Set the path to the dedicated assertion key}
+        target: /run/secrets/overleaf-provision.key
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      provisioning:
+        ipv4_address: ${BRIDGE_PRIVATE_IP:?Set the fixed bridge peer address}
+
+networks:
+  provisioning:
+    external: true
+    name: ${PROVISION_NETWORK:?Set the dedicated internal Docker network}

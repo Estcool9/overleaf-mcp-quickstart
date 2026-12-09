@@ -31,8 +31,8 @@ class NoRedirect(HTTPRedirectHandler):
 OPENER = build_opener(NoRedirect())
 
 HUB = os.environ.get("HUB_URL", "http://mcphub:3000").rstrip("/")
-OVERLEAF = os.environ.get("OVERLEAF_BASE_URL", "https://overleaf.est1.dev").rstrip("/")
-PUBLIC_HUB_ORIGIN = os.environ.get("PUBLIC_HUB_ORIGIN", "https://mcp.app.est1.dev").rstrip("/")
+OVERLEAF = os.environ.get("OVERLEAF_BASE_URL", "https://overleaf.example.org").rstrip("/")
+PUBLIC_HUB_ORIGIN = os.environ.get("PUBLIC_HUB_ORIGIN", "https://mcp.example.org").rstrip("/")
 AUTO_ENABLED = os.environ.get("OVERLEAF_AUTO_PROVISION_ENABLED", "") == "1"
 PROVISION_KEY_FILE = os.environ.get("OVERLEAF_PROVISION_KEY_FILE", "/run/secrets/overleaf-provision.key")
 STATE_TTL = int(os.environ.get("STATE_TTL_SECONDS", "600"))
@@ -65,12 +65,12 @@ small{color:#9da9bd}.status{margin-top:18px;padding:12px;border-radius:10px;back
 <p><small>Pas encore de compte MCPHub ? <a href="/" style="color:#9bb2ff">Créer un compte / ouvrir MCPHub</a>.</small></p>
 </section>
 <section id="connect" class="hidden">
-<p id="identity"></p><p>La suite se passe directement sur <strong>overleaf.est1.dev</strong>. Le retour est automatique après connexion.</p>
+<p id="identity"></p><p>La suite se passe directement sur <strong>ton instance Overleaf configurée</strong>. Le retour est automatique après connexion.</p>
 <button id="connectBtn">Continuer vers Overleaf</button>
 <button id="logoutBtn" class="secondary">Changer de compte MCPHub</button>
 </section>
 <div id="status" class="status" role="status">Initialisation…</div>
-<p class="warn"><small>Seule l'instance Overleaf Est1 est configurée ici. Tes projets restent soumis aux permissions de ton compte Overleaf.</small></p>
+<p class="warn"><small>Seule l'instance Overleaf configurée par l'administrateur est disponible ici. Tes projets restent soumis aux permissions de ton compte Overleaf.</small></p>
 </main>
 <script>
 const $=id=>document.getElementById(id);

@@ -38,7 +38,7 @@ If no cookie is supplied, the launcher creates an empty private jar so that the 
 
 ## MCPHub reference adapter
 
-The `bridge/bridge.py` service is currently the only complete shared-host adapter in this repository. It validates the MCPHub user, creates an opaque single-use state, redirects the browser to the configured Overleaf origin, validates the returned session, and calls MCPHub's personal credential-binding endpoint. MCPHub encrypts that user's credential binding and starts a distinct stdio process for the `(server, username)` principal.
+The `bridge/bridge.py` service is the shared-host adapter in this repository. In manual mode it validates an existing MCPHub user; in opt-in automatic mode it verifies the upstream identity and obtains a matching restricted host principal through the private provisioning channel. It uses a short-lived browser-bound callback for automatic mode and saves only that identity's personal credential. See [automatic linking](../bridge/AUTOMATIC-LINKING.md). MCPHub encrypts that user's credential binding and starts a distinct stdio process for the `(server, username)` principal.
 
 The MCPHub wrapper supplies the server CLI path, toolsets, and allowed effects, then invokes the shared launcher. The callback bridge and the stdio runtime are separate components: the bridge handles browser login and credential storage; the launcher handles one user's local process state.
 

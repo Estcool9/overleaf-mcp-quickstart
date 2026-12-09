@@ -22,4 +22,4 @@ The launcher does not isolate a malicious process running under the same OS iden
 
 ## Acceptance test
 
-Synthetic tests in `tests/` check simultaneous launcher instances and prove that their generated cookie jars do not overlap. An actual end-to-end multi-user acceptance test still needs two real, separately authorized Overleaf accounts; see [verification](VERIFICATION.md).
+The bridge tests in `bridge/tests/` cover mocked linking and callback checks. A complete multi-user acceptance test needs two real, separately authorized Overleaf accounts and project-level access comparisons. See [verification](VERIFICATION.md) for reported live results and the remaining acceptance checks.
