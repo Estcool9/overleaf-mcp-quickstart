@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
+import { makeVerifier,makeHandler } from './provision.mjs';
+const key=Buffer.alloc(32,7), now=1700000000000;
+const verifier=makeVerifier(key,()=>now);
+const make=(nonce,id='a'.repeat(24))=>({id,nonce:nonce.repeat(32),ts:now,password:'Aa9!'+'x'.repeat(43)});
+const sign=b=>createHmac('sha256',key).update(['overleaf-provision-v1',b.id,b.nonce,String(b.ts),b.password].join('\n')).digest('hex');
+const a=make('a');
+assert.equal(verifier(a,sign(a)),true);
+assert.equal(verifier(a,sign(a)),false);
+const b=make('b'); assert.equal(verifier(b,'0'.repeat(64)),false);
+const c=make('c','admin'); assert.equal(verifier(c,sign(c)),false);
+const d={...make('d'),ts:now-60001}; assert.equal(verifier(d,sign(d)),false);
+const e=make('e'); assert.equal(verifier({...e,isAdmin:true},sign(e)),false);
+const f=make('f'); assert.equal(verifier({...f,password:'Aa9!'+'y'.repeat(43)},sign(f)),false);
+const g=make('1','b'.repeat(24)); assert.equal(verifier(g,sign(g)),true);
+const calls=[];
+const h=makeHandler({verify:()=>true,findUser:async()=>null,isReserved:async()=>false,
+  createUser:async(...a)=>{calls.push(a);return {isAdmin:false,allowStdioInstall:false}},passwordLoginEnabled:async()=>true});
+const response=()=>({code:0,setHeader(){},status(x){this.code=x;return this},json(x){this.body=x;return this}});
+let res=response(); await h({body:make('2'),get:()=>''},res);
+assert.equal(res.code,201); assert.equal(calls[0][0],'ol_'+'a'.repeat(24));assert.equal(calls[0][2],false);assert.equal(calls[0][4],false);
+res=response(); await makeHandler({verify:()=>true,findUser:async()=>({}),isReserved:async()=>false,createUser:async()=>{throw Error('must not write')},passwordLoginEnabled:async()=>true})({body:make('3'),get:()=>''},res);
+assert.equal(res.code,409);
+res=response();await makeHandler({verify:()=>false,findUser:async()=>{throw Error('must not read')},passwordLoginEnabled:async()=>true})({body:make('4'),get:()=>''},res);assert.equal(res.code,403);
+console.log('10 assertion, replay, scope, collision and least-privilege mock tests passed');
