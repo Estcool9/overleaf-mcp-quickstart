@@ -76,6 +76,12 @@ class AutoLinkTests(unittest.TestCase):
                     url + "#fragment"):
             self.assertEqual(validate_return_to(bad, ORIGIN), "")
 
+    def test_return_resource_accepts_one_trailing_slash_only(self):
+        base = ORIGIN + "/oauth/authorize?client_id=test&redirect_uri=https%3A%2F%2Fclient.example.invalid%2Fcallback&response_type=code&resource=" + ORIGIN + "/mcp/overleaf"
+        self.assertEqual(validate_return_to(base + "/", ORIGIN), base + "/")
+        for bad in (base + "//", base + "x", base + "/x"):
+            self.assertEqual(validate_return_to(bad, ORIGIN), "")
+
 
 if __name__ == "__main__":
     unittest.main()

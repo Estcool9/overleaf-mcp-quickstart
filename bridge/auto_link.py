@@ -39,7 +39,8 @@ def validate_return_to(value: str, origin: str) -> str:
             return ""
         if (not params.get("client_id") or not params.get("redirect_uri") or
                 params.get("response_type") != "code" or
-                params.get("resource") != origin.rstrip("/") + "/mcp/overleaf"):
+                params.get("resource") not in (origin.rstrip("/") + "/mcp/overleaf",
+                                               origin.rstrip("/") + "/mcp/overleaf/")):
             return ""
         return value
     except (TypeError, ValueError):
